@@ -25,7 +25,7 @@ define Package/svxlink
   SECTION:=ham
   CATEGORY:=Ham radio
   TITLE:=SvxLink amateur radio repeater software
-  DEPENDS:=+libstdcpp +libpopt +tcl +libgcrypt +jsoncpp +alsa-lib +libopenssl +alsa-lib +libcurl +libgsm +libsigcxx
+  DEPENDS:=+libstdcpp +libpopt +tcl +libgcrypt +jsoncpp +alsa-lib +libopenssl +alsa-lib +libcurl +libgsm +libsigcxx +libspeex +libogg +libopus
 endef
 
 define Package/svxlink/install
