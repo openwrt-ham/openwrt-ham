@@ -70,8 +70,12 @@ upgrade all of them.
 
 ## Install useful packages
 
+```
 apk add shadow-useradd
 apk add bash
 
 apk add kmod-fs-nfs-v4
 modprobe nfsv4
+
+apk add kmod-usb-audio
+```
