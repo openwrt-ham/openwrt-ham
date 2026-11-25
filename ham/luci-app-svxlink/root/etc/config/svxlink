@@ -1,17 +1,19 @@
 
-# Each section becomes an INI section with the same name in the generated
-# /var/etc/svxlink/svxlink.conf. Option names are uppercased to form the INI
-# keys, and lists are joined with commas. "enabled" is never written.
+config svxlink 'general'
+	option enabled '0'
+	option mode 'manual'
+	list section 'GLOBAL'
+	list section 'SimplexLogic'
+	list section 'Rx1'
+	list section 'Tx1'
 
 config global 'GLOBAL'
-	option enabled '0'
 	option logic_core_path '/usr/lib/svxlink'
 	option cfg_dir '/etc/svxlink/svxlink.d'
 	option timestamp_format '%c'
 	option card_sample_rate '48000'
 
 config logic 'SimplexLogic'
-	option enabled '1'
 	option type 'Simplex'
 	option rx 'Rx1'
 	option tx 'Tx1'

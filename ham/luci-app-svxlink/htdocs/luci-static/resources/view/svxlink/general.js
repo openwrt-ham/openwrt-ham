@@ -9,9 +9,17 @@ return view.extend({
 		m = new form.Map('svxlink', _('SvxLink'),
 			_('Configuration of the SvxLink amateur radio repeater software.'));
 
-		s = m.section(form.NamedSection, 'GLOBAL', 'global', _('General'));
+		s = m.section(form.NamedSection, 'general', 'svxlink', _('General'));
 
 		o = s.option(form.Flag, 'enabled', _('Enabled'));
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'mode', _('Configuration mode'),
+			_('<em>Manual</em>: use <code>/etc/svxlink/svxlink.conf</code> as is. ' +
+			  '<em>Managed</em>: generate <code>/var/etc/svxlink/svxlink.conf</code> from these settings.'));
+		o.value('manual', _('Manual'));
+		o.value('managed', _('Managed'));
+		o.default = 'manual';
 		o.rmempty = false;
 
 		s = m.section(form.NamedSection, 'SimplexLogic', 'logic', _('Simplex logic'));
