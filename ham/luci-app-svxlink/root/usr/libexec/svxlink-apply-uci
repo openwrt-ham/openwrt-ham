@@ -1,35 +1,68 @@
 #!/bin/sh
-# Usage: svxlink-apply-uci <svxlink.conf> <callsign>
+# Usage: svxlink-apply-uci [svxlink.conf]
 #
-# Sets CALLSIGN= in every logic section listed in [GLOBAL] LOGICS=.
-# Existing double quotes around the value are preserved. The file is only
-# rewritten if something actually changed.
+# Applies the settings in /etc/config/svxlink to svxlink.conf (default
+# /etc/svxlink/svxlink.conf). Quotes around existing values are preserved,
+# and the file is only rewritten if something actually changed.
 
-conf="$1"
-callsign="$2"
+. /lib/functions.sh
 
-[ -n "$conf" ] && [ -n "$callsign" ] || {
-	echo "Usage: $0 <svxlink.conf> <callsign>" >&2
-	exit 1
-}
-[ -f "$conf" ] || {
-	echo "$0: $conf: no such file" >&2
-	exit 1
-}
-
+conf="${1:-/etc/svxlink/svxlink.conf}"
 tmp="$conf.tmp"
+rules="$(mktemp)" || exit 1
+trap 'rm -f "$rules" "$tmp"' EXIT
+
+die() {
+	echo "svxlink-apply-uci: $*" >&2
+	exit 1
+}
+
+# rule <section> <key> <value>
+#
+# <section> is an INI section name, or "@logics" for every logic listed in
+# [GLOBAL] LOGICS. A rule for a named section wins over an @logics rule.
+rule() {
+	printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$rules"
+}
+
+# --- Rules -----------------------------------------------------------------
+
+config_load svxlink
+
+config_get callsign general callsign
+if [ -n "$callsign" ]; then
+	callsign="$(echo "$callsign" | tr 'a-z' 'A-Z')"
+	case "$callsign" in
+		*[!A-Z0-9-]*) die "invalid callsign '$callsign'" ;;
+	esac
+	rule @logics CALLSIGN "$callsign"
+fi
+
+# --- Apply -----------------------------------------------------------------
+
+[ -s "$rules" ] || exit 0
+[ -f "$conf" ] || die "$conf: no such file"
 
 # Start from a copy so the owner and mode of the original are kept
 cp -p "$conf" "$tmp" || exit 1
 
-awk -v callsign="$callsign" '
+# Files: 1 = rules, 2 = conf (find active logics), 3 = conf (rewrite)
+awk '
 function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+function section_name(s) { s = trim(s); gsub(/^\[|\]$/, "", s); return s }
 
-# Pass 1: collect the active logics from [GLOBAL] LOGICS=
-FNR == NR {
-	if ($0 ~ /^[ \t]*\[/) {
-		section = trim($0); gsub(/^\[|\]$/, "", section)
-	} else if (section == "GLOBAL" && $0 ~ /^[ \t]*LOGICS[ \t]*=/) {
+FNR == 1 { file++; section = "" }
+
+file == 1 {
+	split($0, f, "\t")
+	rules[f[1], f[2]] = f[3]
+	next
+}
+
+/^[ \t]*\[/ { section = section_name($0) }
+
+file == 2 {
+	if (section == "GLOBAL" && $0 ~ /^[ \t]*LOGICS[ \t]*=/) {
 		v = $0; sub(/^[^=]*=/, "", v); gsub(/"/, "", v)
 		n = split(v, parts, ",")
 		for (i = 1; i <= n; i++) {
@@ -40,27 +73,27 @@ FNR == NR {
 	next
 }
 
-# Pass 2: rewrite CALLSIGN= in the active logic sections
-FNR == 1 { section = "" }
-/^[ \t]*\[/ {
-	section = trim($0); gsub(/^\[|\]$/, "", section)
-}
-(section in active) && /^[ \t]*CALLSIGN[ \t]*=/ {
-	key = $0; sub(/=.*/, "=", key)
-	v = $0; sub(/^[^=]*=/, "", v)
-	if (trim(v) ~ /^"/)
-		$0 = key "\"" callsign "\""
+/^[ \t]*[A-Za-z0-9_]+[ \t]*=/ {
+	key = $0; sub(/=.*/, "", key); key = trim(key)
+
+	if ((section, key) in rules)
+		value = rules[section, key]
+	else if ((section in active) && (("@logics", key) in rules))
+		value = rules["@logics", key]
+	else {
+		print
+		next
+	}
+
+	prefix = $0; sub(/=.*/, "=", prefix)
+	old = $0; sub(/^[^=]*=/, "", old)
+	if (trim(old) ~ /^"/)
+		$0 = prefix "\"" value "\""
 	else
-		$0 = key callsign
-}
-{ print }
-' "$conf" "$conf" > "$tmp" || {
-	rm -f "$tmp"
-	exit 1
+		$0 = prefix value
 }
 
-if cmp -s "$conf" "$tmp"; then
-	rm -f "$tmp"
-else
-	mv "$tmp" "$conf"
-fi
+{ print }
+' "$rules" "$conf" "$conf" > "$tmp" || exit 1
+
+cmp -s "$conf" "$tmp" || mv "$tmp" "$conf"
