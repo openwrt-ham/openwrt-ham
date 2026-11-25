@@ -1,0 +1,66 @@
+#!/bin/sh
+# Usage: svxlink-apply-uci <svxlink.conf> <callsign>
+#
+# Sets CALLSIGN= in every logic section listed in [GLOBAL] LOGICS=.
+# Existing double quotes around the value are preserved. The file is only
+# rewritten if something actually changed.
+
+conf="$1"
+callsign="$2"
+
+[ -n "$conf" ] && [ -n "$callsign" ] || {
+	echo "Usage: $0 <svxlink.conf> <callsign>" >&2
+	exit 1
+}
+[ -f "$conf" ] || {
+	echo "$0: $conf: no such file" >&2
+	exit 1
+}
+
+tmp="$conf.tmp"
+
+# Start from a copy so the owner and mode of the original are kept
+cp -p "$conf" "$tmp" || exit 1
+
+awk -v callsign="$callsign" '
+function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+
+# Pass 1: collect the active logics from [GLOBAL] LOGICS=
+FNR == NR {
+	if ($0 ~ /^[ \t]*\[/) {
+		section = trim($0); gsub(/^\[|\]$/, "", section)
+	} else if (section == "GLOBAL" && $0 ~ /^[ \t]*LOGICS[ \t]*=/) {
+		v = $0; sub(/^[^=]*=/, "", v); gsub(/"/, "", v)
+		n = split(v, parts, ",")
+		for (i = 1; i <= n; i++) {
+			p = trim(parts[i])
+			if (p != "") active[p] = 1
+		}
+	}
+	next
+}
+
+# Pass 2: rewrite CALLSIGN= in the active logic sections
+FNR == 1 { section = "" }
+/^[ \t]*\[/ {
+	section = trim($0); gsub(/^\[|\]$/, "", section)
+}
+(section in active) && /^[ \t]*CALLSIGN[ \t]*=/ {
+	key = $0; sub(/=.*/, "=", key)
+	v = $0; sub(/^[^=]*=/, "", v)
+	if (trim(v) ~ /^"/)
+		$0 = key "\"" callsign "\""
+	else
+		$0 = key callsign
+}
+{ print }
+' "$conf" "$conf" > "$tmp" || {
+	rm -f "$tmp"
+	exit 1
+}
+
+if cmp -s "$conf" "$tmp"; then
+	rm -f "$tmp"
+else
+	mv "$tmp" "$conf"
+fi

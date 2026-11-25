@@ -1,0 +1,3 @@
+config svxlink 'general'
+	option enabled '0'
+	option callsign ''
