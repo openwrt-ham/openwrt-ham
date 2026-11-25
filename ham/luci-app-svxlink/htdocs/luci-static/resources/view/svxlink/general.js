@@ -9,13 +9,14 @@ return view.extend({
 		m = new form.Map('svxlink', _('SvxLink'),
 			_('Configuration of the SvxLink amateur radio repeater software.'));
 
-		s = m.section(form.NamedSection, 'general', 'svxlink');
+		s = m.section(form.NamedSection, 'GLOBAL', 'global', _('General'));
 
 		o = s.option(form.Flag, 'enabled', _('Enabled'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'callsign', _('Callsign'),
-			_('Your callsign. Written to <code>CALLSIGN</code> in each logic listed in <code>[GLOBAL] LOGICS</code> of <code>/etc/svxlink/svxlink.conf</code>.'));
+		s = m.section(form.NamedSection, 'SimplexLogic', 'logic', _('Simplex logic'));
+
+		o = s.option(form.Value, 'callsign', _('Callsign'));
 		o.rmempty = false;
 		o.placeholder = 'MYCALL';
 		o.validate = function(section_id, value) {

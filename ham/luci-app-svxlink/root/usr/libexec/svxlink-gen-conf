@@ -1,0 +1,146 @@
+#!/bin/sh
+# Usage: svxlink-gen-conf <svxlink.conf>
+#
+# Generates svxlink.conf from /etc/config/svxlink:
+#
+# - Each UCI section becomes an INI section with the same name.
+# - Option names are uppercased to form the keys; lists are joined with ",".
+# - "enabled" is never written.
+# - [GLOBAL] LOGICS lists the enabled logic sections. Only TYPE=Simplex is
+#   supported, other logics are skipped.
+# - Only [GLOBAL], the enabled logics and the rx/tx sections they reference
+#   are written.
+
+. /lib/functions.sh
+
+die() {
+	echo "svxlink-gen-conf: $*" >&2
+	exit 1
+}
+
+warn() {
+	echo "svxlink-gen-conf: $*" >&2
+}
+
+[ $# -eq 1 ] && [ -n "$1" ] || {
+	echo "Usage: $0 <svxlink.conf>" >&2
+	exit 1
+}
+
+out="$1"
+tmp="$out.tmp"
+trap 'rm -f "$tmp"' EXIT
+
+# --- Load UCI, remembering the option order of each section ----------------
+
+section=
+config_cb() {
+	[ -n "$2" ] && section="$2"
+}
+
+# add_opt <name>: record option <name> for the current section (once)
+add_opt() {
+	local opts
+	eval "opts=\"\$OPTS_$section\""
+	list_contains opts "$1" || append "OPTS_$section" "$1"
+}
+option_cb() { add_opt "$1"; }
+list_cb() { add_opt "$1"; }
+
+config_load svxlink
+
+# --- Output helpers ---------------------------------------------------------
+
+# kv <key> <value>
+kv() {
+	case "$2" in
+		*[[:space:]%]*) printf '%s="%s"\n' "$1" "$2" ;;
+		*) printf '%s=%s\n' "$1" "$2" ;;
+	esac
+}
+
+join_item() {
+	value="${value:+$value,}$1"
+}
+
+# write_section <name> [<skip>...]: write [<name>] with all its options,
+# except "enabled" and the given option names
+write_section() {
+	local sec="$1"; shift
+	local opts opt len skip
+
+	eval "opts=\"\$OPTS_$sec\""
+
+	echo
+	echo "[$sec]"
+	for opt in $opts; do
+		[ "$opt" = enabled ] && continue
+		for skip in "$@"; do
+			[ "$opt" = "$skip" ] && continue 2
+		done
+
+		config_get len "$sec" "${opt}_LENGTH"
+		if [ -n "$len" ]; then
+			value=
+			config_list_foreach "$sec" "$opt" join_item
+		else
+			config_get value "$sec" "$opt"
+		fi
+		kv "$(echo "$opt" | tr 'a-z' 'A-Z')" "$value"
+	done
+}
+
+# --- Collect logics ---------------------------------------------------------
+
+logics=
+radios=
+
+# check_radio <logic> <option> <expected type>
+check_radio() {
+	local name type
+
+	config_get name "$1" "$2"
+	[ -n "$name" ] || die "logic $1: option $2 is not set"
+	config_get type "$name" TYPE
+	[ "$type" = "$3" ] || die "logic $1: $2 '$name' is not a '$3' section"
+	list_contains radios "$name" || append radios "$name"
+}
+
+add_logic() {
+	local sec="$1" enabled type
+
+	config_get_bool enabled "$sec" enabled 1
+	[ "$enabled" = 1 ] || return 0
+
+	config_get type "$sec" type
+	if [ "$type" != Simplex ]; then
+		warn "logic $sec: type '$type' is not supported, skipping"
+		return 0
+	fi
+
+	check_radio "$sec" rx rx
+	check_radio "$sec" tx tx
+	append logics "$sec"
+}
+
+config_foreach add_logic logic
+
+[ -n "$logics" ] || die "no enabled logics"
+
+# --- Write ------------------------------------------------------------------
+
+config_get type GLOBAL TYPE
+[ "$type" = global ] || die "missing 'config global GLOBAL' section"
+
+mkdir -p "$(dirname "$out")" || exit 1
+
+{
+	echo "# Generated from /etc/config/svxlink by svxlink-gen-conf. Do not edit."
+	write_section GLOBAL logics
+	kv LOGICS "$(echo $logics | tr ' ' ',')"
+	for sec in $logics $radios; do
+		write_section "$sec"
+	done
+} > "$tmp" || exit 1
+
+mv "$tmp" "$out"
