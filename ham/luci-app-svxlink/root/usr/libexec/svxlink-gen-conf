@@ -1,20 +1,8 @@
 #!/bin/sh
 # Usage: svxlink-gen-conf <svxlink.conf>
 #
-# Generates svxlink.conf from /etc/config/svxlink:
-#
-# - The sections listed in general.section are written, in list order.
-# - Each UCI section becomes an INI section with the same name.
-# - Option names are uppercased to form the keys; lists are joined with ",".
-# - If GLOBAL has no "logics" option, LOGICS is set to the listed sections
-#   of type "logic", in list order.
-
-. /lib/functions.sh
-
-die() {
-	echo "svxlink-gen-conf: $*" >&2
-	exit 1
-}
+# Regenerates <svxlink.conf> from /etc/config/svxlink using svxlink-uci2conf.
+# The file is only replaced if its content changed.
 
 [ $# -eq 1 ] && [ -n "$1" ] || {
 	echo "Usage: $0 <svxlink.conf>" >&2
@@ -25,96 +13,6 @@ out="$1"
 tmp="$out.tmp"
 trap 'rm -f "$tmp"' EXIT
 
-# --- Load UCI, remembering the option order of each section ----------------
-
-section=
-config_cb() {
-	[ -n "$2" ] && section="$2"
-}
-
-# add_opt <name>: record option <name> for the current section (once)
-add_opt() {
-	local opts
-	eval "opts=\"\$OPTS_$section\""
-	list_contains opts "$1" || append "OPTS_$section" "$1"
-}
-option_cb() { add_opt "$1"; }
-list_cb() { add_opt "$1"; }
-
-config_load svxlink
-
-# --- Output helpers ---------------------------------------------------------
-
-# kv <key> <value>
-kv() {
-	case "$2" in
-		*[[:space:]%]*) printf '%s="%s"\n' "$1" "$2" ;;
-		*) printf '%s=%s\n' "$1" "$2" ;;
-	esac
-}
-
-join_item() {
-	value="${value:+$value,}$1"
-}
-
-# write_section <name>: write [<name>] with all its options
-write_section() {
-	local sec="$1"
-	local opts opt len
-
-	eval "opts=\"\$OPTS_$sec\""
-
-	echo
-	echo "[$sec]"
-	for opt in $opts; do
-		config_get len "$sec" "${opt}_LENGTH"
-		if [ -n "$len" ]; then
-			value=
-			config_list_foreach "$sec" "$opt" join_item
-		else
-			config_get value "$sec" "$opt"
-		fi
-		kv "$(echo "$opt" | tr 'a-z' 'A-Z')" "$value"
-	done
-}
-
-# --- Collect the enabled sections -------------------------------------------
-
-sections=
-logics=
-
-add_section() {
-	local type
-
-	config_get type "$1" TYPE
-	[ -n "$type" ] || die "general.section: no such section '$1'"
-	[ "$type" != svxlink ] || die "general.section: '$1' can't be written"
-
-	list_contains sections "$1" && return 0
-	append sections "$1"
-	[ "$type" = logic ] && append logics "$1"
-}
-
-config_list_foreach general section add_section
-
-[ -n "$sections" ] || die "general.section is empty"
-
-# LOGICS is calculated unless GLOBAL sets it explicitly
-calc_logics=1
-list_contains OPTS_GLOBAL logics && calc_logics=0
-
-# --- Write ------------------------------------------------------------------
-
 mkdir -p "$(dirname "$out")" || exit 1
-
-{
-	echo "# Generated from /etc/config/svxlink by svxlink-gen-conf. Do not edit."
-	for sec in $sections; do
-		write_section "$sec"
-		if [ "$sec" = GLOBAL ] && [ "$calc_logics" = 1 ] && [ -n "$logics" ]; then
-			kv LOGICS "$(echo $logics | tr ' ' ',')"
-		fi
-	done
-} > "$tmp" || exit 1
-
-mv "$tmp" "$out"
+"$(dirname "$0")/svxlink-uci2conf" > "$tmp" || exit 1
+cmp -s "$tmp" "$out" || mv "$tmp" "$out"

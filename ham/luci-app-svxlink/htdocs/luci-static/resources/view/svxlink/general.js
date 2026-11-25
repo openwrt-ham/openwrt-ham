@@ -22,6 +22,17 @@ return view.extend({
 		o.default = 'manual';
 		o.rmempty = false;
 
+		o = s.option(form.Value, 'spool_dir', _('Spool directory'),
+			_('Persistent storage for voice mail and QSO recordings, e.g. on a USB disk. ' +
+			  '<code>/var/spool/svxlink</code> becomes a link to it. ' +
+			  'Leave empty to keep them in RAM; they are lost on reboot.'));
+		o.validate = function(section_id, value) {
+			if (value != '' && !/^\/[^\s]*$/.test(value))
+				return _('Expecting an absolute path without spaces');
+			return true;
+		};
+		o.placeholder = _('RAM (/var/spool/svxlink)');
+
 		s = m.section(form.NamedSection, 'SimplexLogic', 'logic', _('Simplex logic'));
 
 		o = s.option(form.Value, 'callsign', _('Callsign'));

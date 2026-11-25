@@ -7,6 +7,60 @@ PROG=/usr/bin/svxlink
 MANUAL_CONF=/etc/svxlink/svxlink.conf
 MANAGED_CONF=/var/etc/svxlink/svxlink.conf
 
+# svxlink's state directories. /var is tmpfs on OpenWrt, so they are
+# created on every start.
+SPOOL=/var/spool/svxlink
+SPOOL_SUBDIRS="voice_mail qso_recorder propagation_monitor"
+PKI=/var/lib/svxlink/pki
+PKI_PERSISTENT=/etc/svxlink/pki
+
+# mkdir_owned <dir> [<mode>]
+mkdir_owned() {
+	mkdir -p "$1" || return 1
+	chown svxlink:svxlink "$1" || return 1
+	[ -z "$2" ] || chmod "$2" "$1"
+}
+
+# link_dir <link> <target>: make <link> a symlink to <target>. A real
+# directory at <link> is replaced only if it has no files in it.
+link_dir() {
+	local link="$1" target="$2"
+
+	if [ -d "$link" ] && [ ! -L "$link" ]; then
+		if [ -n "$(find "$link" ! -type d | head -n 1)" ]; then
+			echo "svxlink: $link contains files, not replacing it with a link to $target" >&2
+			return 0
+		fi
+		rm -rf "$link"
+	fi
+
+	mkdir -p "$(dirname "$link")"
+	ln -sfn "$target" "$link"
+}
+
+prepare_dirs() {
+	local spool_dir d
+
+	config_get spool_dir general spool_dir
+
+	if [ -n "$spool_dir" ]; then
+		mkdir_owned "$spool_dir" || return 1
+		link_dir "$SPOOL" "$spool_dir"
+	elif [ -L "$SPOOL" ]; then
+		# spool_dir was unset since the last start
+		rm -f "$SPOOL"
+	fi
+
+	mkdir_owned "$SPOOL" || return 1
+	for d in $SPOOL_SUBDIRS; do
+		mkdir_owned "$SPOOL/$d" || return 1
+	done
+
+	# The reflector key and certificate must survive reboots
+	mkdir_owned "$PKI_PERSISTENT" 0700 || return 1
+	link_dir "$PKI" "$PKI_PERSISTENT"
+}
+
 start_service() {
 	local enabled mode conf
 
@@ -28,6 +82,8 @@ start_service() {
 			return 1
 			;;
 	esac
+
+	prepare_dirs || return 1
 
 	procd_open_instance
 	procd_set_param command "$PROG" --config="$conf"

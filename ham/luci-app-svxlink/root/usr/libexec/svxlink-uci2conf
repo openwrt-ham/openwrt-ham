@@ -1,0 +1,56 @@
+#!/bin/sh
+# Usage: svxlink-uci2conf
+#
+# Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
+#
+# - The sections listed in general.section are written, in list order.
+# - Each UCI section becomes an INI section with the same name.
+# - Option names are uppercased to form the keys; lists are joined with ",".
+# - If GLOBAL has no "logics" option, LOGICS is set to the listed sections
+#   of type "logic", in list order.
+
+uci() {
+	command uci -q ${UCI_CONFIG_DIR:+-c "$UCI_CONFIG_DIR"} "$@"
+}
+
+get() {
+	uci -d , get "svxlink.$1"
+}
+
+die() {
+	echo "svxlink-uci2conf: $*" >&2
+	exit 1
+}
+
+# kv <key> <value>
+kv() {
+	case "$2" in
+		*[[:space:]%]*) printf '%s="%s"\n' "$1" "$2" ;;
+		*) printf '%s=%s\n' "$1" "$2" ;;
+	esac
+}
+
+sections="$(get general.section | tr , ' ')"
+[ -n "$sections" ] || die "general.section is empty"
+
+echo "# Generated from /etc/config/svxlink. Do not edit."
+
+for sec in $sections; do
+	type="$(get "$sec")" || die "general.section: no such section '$sec'"
+	[ "$type" != svxlink ] || die "general.section: '$sec' can't be written"
+
+	echo
+	echo "[$sec]"
+	uci show "svxlink.$sec" | sed -n "s/^svxlink\.$sec\.\([^=]*\)=.*/\1/p" |
+	while read -r opt; do
+		kv "$(echo "$opt" | tr 'a-z' 'A-Z')" "$(get "$sec.$opt")"
+	done
+
+	if [ "$sec" = GLOBAL ] && ! get GLOBAL.logics > /dev/null; then
+		logics=
+		for s in $sections; do
+			[ "$(get "$s")" = logic ] && logics="${logics:+$logics,}$s"
+		done
+		[ -z "$logics" ] || kv LOGICS "$logics"
+	fi
+done
