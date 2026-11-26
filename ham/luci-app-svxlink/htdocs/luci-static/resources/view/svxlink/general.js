@@ -12,8 +12,12 @@ return view.extend({
   render: function() {
     var m, s, o;
 
-    m = new form.Map(common.CONFIG, _('SvxLink'),
+    m = new form.Map(common.CONFIG, null,
       _('Configuration of the SvxLink amateur radio repeater software.'));
+
+    // All three sections edit the same UCI section, general
+
+    // --- General ---
 
     s = m.section(form.NamedSection, 'general', 'svxlink', _('General'));
     s.addremove = false;
@@ -21,14 +25,27 @@ return view.extend({
     o = s.option(form.Flag, 'enabled', _('Enabled'), _('Start SvxLink.'));
     o.rmempty = false;
 
-    o = s.option(form.ListValue, 'mode', _('Configuration mode'),
-      _('<em>Manual</em>: use <code>/etc/svxlink/svxlink.conf</code> as is. ' +
-        '<em>Managed</em>: generate <code>/var/etc/svxlink/svxlink.conf</code> from the ' +
-        'Logics, Receivers, Transmitters and Global tabs.'));
-    o.value('manual', _('Manual'));
-    o.value('managed', _('Managed'));
+    o = s.option(form.ListValue, 'mode', _('Configuration mode'));
+    o.widget = 'radio';
+    o.orientation = 'vertical';
+    // Labels are DOM nodes so each choice carries its own description.
+    // String children of E() are set as HTML, so <code> works.
+    o.value('manual', E('span', [
+      E('strong', _('Manual')), E('br'),
+      E('small', {}, _('Use <code>/etc/svxlink/svxlink.conf</code> as is.'))
+    ]));
+    o.value('managed', E('span', [
+      E('strong', _('Managed')), E('br'),
+      E('small', {}, _('Generate <code>/var/etc/svxlink/svxlink.conf</code> from the Global, ' +
+        'Logics, Receivers and Transmitters tabs.'))
+    ]));
     o.default = 'manual';
     o.rmempty = false;
+
+    // --- Configuration file ---
+
+    s = m.section(form.NamedSection, 'general', 'svxlink', _('Configuration file'));
+    s.addremove = false;
 
     o = s.option(form.DynamicList, 'section', _('Sections'),
       _('The sections written to the generated configuration, in this order. ' +
@@ -37,15 +54,6 @@ return view.extend({
       if (sec['.type'] != 'svxlink')
         o.value(sec['.name'], '%s (%s)'.format(sec['.name'], sec['.type']));
     });
-
-    o = s.option(form.Button, '_preview', _('Generated configuration'),
-      _('Shows the configuration managed mode would generate from the current settings. ' +
-        'Pending changes are saved, but not applied.'));
-    o.inputtitle = _('Preview');
-    o.inputstyle = 'action';
-    o.onclick = function() {
-      return common.preview(m);
-    };
 
     o = s.option(form.Value, 'spool_dir', _('Spool directory'),
       _('Persistent storage for voice mail and QSO recordings, e.g. on a USB disk. ' +
@@ -58,6 +66,20 @@ return view.extend({
     };
     o.placeholder = _('RAM (/var/spool/svxlink)');
 
-    return m.render();
+    // --- Tools ---
+
+    s = m.section(form.NamedSection, 'general', 'svxlink', _('Tools'));
+    s.addremove = false;
+
+    o = s.option(form.Button, '_preview', _('Generated configuration'),
+      _('Shows the configuration managed mode would generate from the current settings. ' +
+        'Pending changes are saved, but not applied.'));
+    o.inputtitle = _('Preview');
+    o.inputstyle = 'action';
+    o.onclick = function() {
+      return common.preview(m);
+    };
+
+    return common.render(m, true);
   }
 });

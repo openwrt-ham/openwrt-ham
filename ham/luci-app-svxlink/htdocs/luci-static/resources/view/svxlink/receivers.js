@@ -25,7 +25,7 @@ return view.extend({
     var hw = data[1];
     var m, s, o;
 
-    m = new form.Map(common.CONFIG, _('SvxLink'));
+    m = new form.Map(common.CONFIG);
 
     s = common.gridSection(m, 'rx', _('Receivers'),
       _('Receivers are referenced by the logics. Only the Local type is supported for now.'),

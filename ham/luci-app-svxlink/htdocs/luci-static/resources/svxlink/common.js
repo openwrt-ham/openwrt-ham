@@ -78,15 +78,27 @@ return baseclass.extend({
     return uci.get(CONFIG, 'general', 'mode') == 'managed';
   },
 
-  // Render a map, with a note on top when the settings are not in use
-  render: function(map) {
+  // Render a map. The page title goes above the tab row, and the
+  // managed-mode tabs get a note on top when their settings are not in use.
+  render: function(map, isGeneral) {
     var managed = this.isManaged();
+    var tabmenu = document.querySelector('#tabmenu');
+
+    if (tabmenu) {
+      if (!document.querySelector('#svxlink-title'))
+        tabmenu.parentNode.insertBefore(
+          E('h2', { 'id': 'svxlink-title', 'name': 'content' }, _('SvxLink')), tabmenu);
+    }
+    else {
+      // Theme without a tab row in the page template
+      map.title = _('SvxLink');
+    }
 
     return map.render().then(function(el) {
-      if (!managed)
+      if (!managed && !isGeneral)
         el.insertBefore(E('div', { 'class': 'alert-message notice' }, [
           _('SvxLink is in <em>manual</em> mode and uses <code>/etc/svxlink/svxlink.conf</code>. ' +
-            'These settings are only used in <em>managed</em> mode, see the General tab.')
+            'These settings are only used in <em>managed</em> mode, see the SvxLink tab.')
         ]), el.firstChild);
       return el;
     });
@@ -124,7 +136,7 @@ return baseclass.extend({
   enabledOption: function(s, tab) {
     var o = s.taboption(tab, form.Flag, '_enabled', _('Enabled'),
       _('Write this section to the generated configuration. ' +
-        'The order is set on the General tab.'));
+        'The order is set on the SvxLink tab.'));
 
     o.editable = true;
     o.rmempty = false;

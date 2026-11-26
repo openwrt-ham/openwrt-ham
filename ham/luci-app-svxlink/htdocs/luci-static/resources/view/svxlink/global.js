@@ -12,7 +12,7 @@ return view.extend({
   render: function() {
     var m, s, o;
 
-    m = new form.Map(common.CONFIG, _('SvxLink'));
+    m = new form.Map(common.CONFIG);
 
     s = m.section(form.NamedSection, 'GLOBAL', 'global', _('Global'),
       _('The <code>[GLOBAL]</code> section of svxlink.conf.'));
@@ -41,10 +41,10 @@ return view.extend({
       _('strftime format of the log timestamps. <code>%c</code> is the locale default.'));
     o.value('%c');
     o.value('%Y-%m-%d %H:%M:%S');
-    o.placeholder = '%c';
+    o.placeholder = _('Default (%c)');
 
     o = s.taboption('advanced', form.DynamicList, 'logics', _('Logics'),
-      _('Leave empty to use the enabled logics, in the order of the section list on the General tab.'));
+      _('Leave empty to use the enabled logics, in the order of the section list on the SvxLink tab.'));
     uci.sections(common.CONFIG, 'logic').forEach(function(sec) {
       o.value(sec['.name']);
     });

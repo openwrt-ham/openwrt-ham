@@ -11,7 +11,7 @@
   },
 
   "admin/services/svxlink/general": {
-    "title": "General",
+    "title": "SvxLink",
     "order": 10,
     "action": {
       "type": "view",
@@ -19,9 +19,18 @@
     }
   },
 
+  "admin/services/svxlink/global": {
+    "title": "Global",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "svxlink/global"
+    }
+  },
+
   "admin/services/svxlink/logics": {
     "title": "Logics",
-    "order": 20,
+    "order": 30,
     "action": {
       "type": "view",
       "path": "svxlink/logics"
@@ -30,7 +39,7 @@
 
   "admin/services/svxlink/receivers": {
     "title": "Receivers",
-    "order": 30,
+    "order": 40,
     "action": {
       "type": "view",
       "path": "svxlink/receivers"
@@ -39,19 +48,10 @@
 
   "admin/services/svxlink/transmitters": {
     "title": "Transmitters",
-    "order": 40,
-    "action": {
-      "type": "view",
-      "path": "svxlink/transmitters"
-    }
-  },
-
-  "admin/services/svxlink/global": {
-    "title": "Global",
     "order": 50,
     "action": {
       "type": "view",
-      "path": "svxlink/global"
+      "path": "svxlink/transmitters"
     }
   }
 }

@@ -17,7 +17,7 @@ return view.extend({
   render: function() {
     var m, s, o;
 
-    m = new form.Map(common.CONFIG, _('SvxLink'));
+    m = new form.Map(common.CONFIG);
 
     s = common.gridSection(m, 'logic', _('Logics'),
       _('Logic cores tie a receiver, a transmitter and modules together. ' +
@@ -57,7 +57,7 @@ return view.extend({
     o = common.opt(s, 'basic', form.Value, 'default_lang', _('Language'),
       _('Language of the announcements. The sound files must be installed.'));
     o.value('en_US');
-    o.placeholder = 'en_US';
+    o.placeholder = _('Default (en_US)');
 
     // --- Identification ---
 
