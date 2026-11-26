@@ -35,20 +35,24 @@ sections="$(get general.section | tr , ' ')"
 
 echo "# Generated from /etc/config/svxlink. Do not edit."
 
-for sec in $sections; do
+for sec in $sections
+do
   type="$(get "$sec")" || die "general.section: no such section '$sec'"
   [ "$type" != svxlink ] || die "general.section: '$sec' can't be written"
 
   echo
   echo "[$sec]"
   uci show "svxlink.$sec" | sed -n "s/^svxlink\.$sec\.\([^=]*\)=.*/\1/p" |
-  while read -r opt; do
+  while read -r opt
+  do
     kv "$(echo "$opt" | tr 'a-z' 'A-Z')" "$(get "$sec.$opt")"
   done
 
-  if [ "$sec" = GLOBAL ] && ! get GLOBAL.logics > /dev/null; then
+  if [ "$sec" = GLOBAL ] && ! get GLOBAL.logics > /dev/null
+  then
     logics=
-    for s in $sections; do
+    for s in $sections
+    do
       [ "$(get "$s")" = logic ] && logics="${logics:+$logics,}$s"
     done
     [ -z "$logics" ] || kv LOGICS "$logics"

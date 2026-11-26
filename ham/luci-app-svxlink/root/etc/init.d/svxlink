@@ -26,8 +26,10 @@ mkdir_owned() {
 link_dir() {
   local link="$1" target="$2"
 
-  if [ -d "$link" ] && [ ! -L "$link" ]; then
-    if [ -n "$(find "$link" ! -type d | head -n 1)" ]; then
+  if [ -d "$link" ] && [ ! -L "$link" ]
+  then
+    if [ -n "$(find "$link" ! -type d | head -n 1)" ]
+    then
       echo "svxlink: $link contains files, not replacing it with a link to $target" >&2
       return 0
     fi
@@ -43,16 +45,19 @@ prepare_dirs() {
 
   config_get spool_dir general spool_dir
 
-  if [ -n "$spool_dir" ]; then
+  if [ -n "$spool_dir" ]
+  then
     mkdir_owned "$spool_dir" || return 1
     link_dir "$SPOOL" "$spool_dir"
-  elif [ -L "$SPOOL" ]; then
+  elif [ -L "$SPOOL" ]
+  then
     # spool_dir was unset since the last start
     rm -f "$SPOOL"
   fi
 
   mkdir_owned "$SPOOL" || return 1
-  for d in $SPOOL_SUBDIRS; do
+  for d in $SPOOL_SUBDIRS
+  do
     mkdir_owned "$SPOOL/$d" || return 1
   done
 
