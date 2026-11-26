@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: svxlink-uci2conf
+# Usage: svxlink-uci2conf [--session <sid>]
 #
 # Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
 #
@@ -8,18 +8,45 @@
 # - Option names are uppercased to form the keys; lists are joined with ",".
 # - If GLOBAL has no "logics" option, LOGICS is set to the listed sections
 #   of type "logic", in list order.
+#
+# With --session, the uncommitted changes of that LuCI/rpcd session are
+# included. This is used by the Preview button in LuCI.
 
-uci() {
-  command uci -q ${UCI_CONFIG_DIR:+-c "$UCI_CONFIG_DIR"} "$@"
-}
-
-get() {
-  uci -d , get "svxlink.$1"
-}
+# For testing: where rpcd keeps the session changes
+RPCD_DIR="${SVXLINK_RPCD_DIR:-/var/run/rpcd}"
 
 die() {
   echo "svxlink-uci2conf: $*" >&2
   exit 1
+}
+
+usage() {
+  echo "Usage: $0 [--session <sid>]" >&2
+  exit 1
+}
+
+save_dir=
+case "$#:$1" in
+  0:)
+    ;;
+  2:--session)
+    case "$2" in
+      ''|*[!0-9a-f]*) die "invalid session id '$2'" ;;
+    esac
+    [ ${#2} -eq 32 ] || die "invalid session id '$2'"
+    save_dir="$RPCD_DIR/uci-$2"
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+uci() {
+  command uci -q ${UCI_CONFIG_DIR:+-c "$UCI_CONFIG_DIR"} ${save_dir:+-P "$save_dir"} "$@"
+}
+
+get() {
+  uci -d , get "svxlink.$1"
 }
 
 # kv <key> <value>

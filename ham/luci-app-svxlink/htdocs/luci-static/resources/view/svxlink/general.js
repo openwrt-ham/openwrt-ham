@@ -1,6 +1,42 @@
 'use strict';
 'require view';
 'require form';
+'require fs';
+'require rpc';
+'require ui';
+
+var GENERATOR = '/usr/libexec/svxlink-uci2conf';
+
+// Show the generated svxlink.conf, including the form's unsaved changes
+function showPreview(map) {
+  // Stage the form into the session, like the Save button does, so the
+  // generator sees it. This also validates the form.
+  return map.save(null, true).then(function() {
+    return fs.exec(GENERATOR, [ '--session', rpc.getSessionID() ]);
+  }).then(function(res) {
+    var body;
+
+    if (res.code == 0) {
+      body = E('pre', { 'style': 'max-height: 60vh; overflow: auto' }, res.stdout || '');
+    }
+    else {
+      body = E('div', { 'class': 'alert-message danger' }, [
+        E('p', _('Generating the configuration failed with code %d.').format(res.code)),
+        res.stderr ? E('pre', {}, res.stderr) : ''
+      ]);
+    }
+
+    ui.showModal(_('Generated configuration'), [
+      E('p', _('Generated from the current settings, including changes that are not applied yet.')),
+      body,
+      E('div', { 'class': 'right' }, [
+        E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'))
+      ])
+    ]);
+  }).catch(function(err) {
+    ui.addNotification(null, E('p', _('Unable to preview the configuration: %s').format(err.message || err)));
+  });
+}
 
 return view.extend({
   render: function() {
@@ -21,6 +57,15 @@ return view.extend({
     o.value('managed', _('Managed'));
     o.default = 'manual';
     o.rmempty = false;
+
+    o = s.option(form.Button, '_preview', _('Generated configuration'),
+      _('Shows the configuration managed mode would generate from the current settings. ' +
+        'Pending changes are saved, but not applied.'));
+    o.inputtitle = _('Preview');
+    o.inputstyle = 'action';
+    o.onclick = function() {
+      return showPreview(m);
+    };
 
     o = s.option(form.Value, 'spool_dir', _('Spool directory'),
       _('Persistent storage for voice mail and QSO recordings, e.g. on a USB disk. ' +

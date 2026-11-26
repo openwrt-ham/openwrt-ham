@@ -2,6 +2,12 @@
   "luci-app-svxlink": {
     "description": "Grant UCI access for luci-app-svxlink",
     "read": {
+      "file": {
+        "/usr/libexec/svxlink-uci2conf --session *": [ "exec" ]
+      },
+      "ubus": {
+        "file": [ "exec" ]
+      },
       "uci": [ "svxlink" ]
     },
     "write": {
