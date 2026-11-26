@@ -5,8 +5,8 @@
 # The file is only replaced if its content changed.
 
 [ $# -eq 1 ] && [ -n "$1" ] || {
-	echo "Usage: $0 <svxlink.conf>" >&2
-	exit 1
+  echo "Usage: $0 <svxlink.conf>" >&2
+  exit 1
 }
 
 out="$1"

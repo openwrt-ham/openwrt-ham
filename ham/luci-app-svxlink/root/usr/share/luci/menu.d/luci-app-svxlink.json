@@ -1,13 +1,13 @@
 {
-	"admin/services/svxlink": {
-		"title": "SvxLink",
-		"action": {
-			"type": "view",
-			"path": "svxlink/general"
-		},
-		"depends": {
-			"acl": [ "luci-app-svxlink" ],
-			"uci": { "svxlink": true }
-		}
-	}
+  "admin/services/svxlink": {
+    "title": "SvxLink",
+    "action": {
+      "type": "view",
+      "path": "svxlink/general"
+    },
+    "depends": {
+      "acl": [ "luci-app-svxlink" ],
+      "uci": { "svxlink": true }
+    }
+  }
 }
