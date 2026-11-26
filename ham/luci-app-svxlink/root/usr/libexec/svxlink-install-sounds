@@ -3,8 +3,14 @@
 #
 # Downloads and installs the en_US "heather" voice for svxlink into
 # /usr/share/svxlink/sounds, and makes it the en_US language.
+#
+# The download is streamed straight into tar, nothing is stored in /tmp.
+# It is unpacked next to the target first, and only replaces an existing
+# installation once the whole download has succeeded.
 
 set -e
+# Fail the pipeline if wget or the decompressor fails, not only tar
+set -o pipefail
 
 VERSION=25.05
 VOICE=en_US-heather-16k
@@ -12,9 +18,12 @@ TARBALL="svxlink-sounds-$VOICE-$VERSION.tar.bz2"
 URL="https://github.com/sm0svx/svxlink-sounds-en_US-heather/releases/download/$VERSION/$TARBALL"
 SOUNDS=/usr/share/svxlink/sounds
 
-# Download to RAM, not flash
-tmp="/tmp/$TARBALL"
-trap 'rm -f "$tmp"' EXIT
+# The built-in wget (uclient-fetch) can't download from github.com
+if ! command -v curl > /dev/null
+then
+  echo "svxlink-install-sounds: curl not found, install it with: apk add curl" >&2
+  exit 1
+fi
 
 # busybox tar may lack -j, so decompress separately
 if command -v bzcat > /dev/null
@@ -34,16 +43,27 @@ fi
 mkdir -p "$SOUNDS"
 cd "$SOUNDS"
 
-if [ -d "$VOICE" ]
-then
-  echo "$SOUNDS/$VOICE is already installed"
-else
-  echo "Downloading $URL"
-  wget -O "$tmp" "$URL"
+# Unpack into a staging dir on the same filesystem, so the final move is cheap
+staging=".install-$VOICE.$$"
+trap 'rm -rf "$SOUNDS/$staging"' EXIT
+mkdir "$staging"
 
-  echo "Unpacking into $SOUNDS"
-  $bzcat "$tmp" | tar -xf -
+echo "Downloading and unpacking $URL"
+# -f: fail on HTTP errors, -L: follow GitHub's redirect to its asset storage
+curl -fsSL "$URL" | $bzcat | tar -xf - -C "$staging"
+
+if [ ! -d "$staging/$VOICE" ]
+then
+  echo "svxlink-install-sounds: $VOICE not found in $TARBALL" >&2
+  exit 1
 fi
 
+if [ -e "$VOICE" ]
+then
+  echo "Removing the old installation $SOUNDS/$VOICE"
+  rm -rf "$VOICE"
+fi
+
+mv "$staging/$VOICE" "$VOICE"
 ln -sfn "$VOICE" en_US
-echo "$SOUNDS/en_US -> $VOICE"
+echo "Installed $SOUNDS/$VOICE, $SOUNDS/en_US -> $VOICE"
