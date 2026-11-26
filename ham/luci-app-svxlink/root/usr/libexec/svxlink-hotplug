@@ -23,8 +23,9 @@ GROUP=audio
 MODE=0660
 TAG=svxlink-hotplug
 
-# For testing: run against a fake /sys, /dev and /proc
-ROOT="${SVXLINK_HOTPLUG_ROOT:-}"
+# For testing: SVXLINK_ROOT=<dir> runs against a fake sys/, dev/ and proc/
+. "${SVXLINK_LIB:-/lib/functions/svxlink.sh}"
+ROOT="$SVXLINK_ROOT"
 
 LOGGER_OPTS=
 
@@ -33,46 +34,11 @@ log() {
   logger $LOGGER_OPTS -t "$TAG" -p "daemon.$1" -- "$2"
 }
 
-# usb_device <sysfs path>: print the USB device that <sysfs path> is part of
-usb_device() {
-  local dev="$1"
-
-  while [ -n "$dev" ] && [ "$dev" != "$ROOT/sys" ]
-  do
-    if [ -f "$dev/idVendor" ]
-    then
-      echo "$dev"
-      return 0
-    fi
-    dev="${dev%/*}"
-  done
-  return 1
-}
-
-# describe_usb <usb device dir>: "0d8c:013c C-Media USB Audio Device (1-1)"
-describe_usb() {
-  local vendor product manufacturer name
-
-  vendor="$(cat "$1/idVendor" 2>/dev/null)"
-  product="$(cat "$1/idProduct" 2>/dev/null)"
-  manufacturer="$(cat "$1/manufacturer" 2>/dev/null)"
-  name="$(cat "$1/product" 2>/dev/null)"
-  echo "$vendor:$product${manufacturer:+ $manufacturer}${name:+ $name} (${1##*/})"
-}
-
-# describe_card <card dir>: "card 1 (Device)"
-describe_card() {
-  local n="${1##*/card}" id
-
-  id="$(cat "$ROOT/proc/asound/card$n/id" 2>/dev/null)"
-  echo "card $n${id:+ ($id)}"
-}
-
 # fix_hidraw <hidraw name> <card dir>
 fix_hidraw() {
   local node="$ROOT/dev/$1" card
 
-  card="$(describe_card "$2")"
+  card="$(svxlink_card_describe "$2")"
 
   if [ ! -c "$node" ]
   then
@@ -99,20 +65,19 @@ handle_hidraw() {
 
   log info "$name: sysfs path $path"
 
-  if ! usb="$(usb_device "$path")"
+  if ! usb="$(svxlink_usb_device "$path")"
   then
     log info "$name: not part of a USB device, ignoring"
     return 0
   fi
-  log info "$name: part of USB device $(describe_usb "$usb")"
+  log info "$name: part of USB device $(svxlink_usb_describe "$usb")"
 
-  card="$(ls -d "$usb"/*/sound/card[0-9]* 2>/dev/null | head -n 1)"
-  if [ -z "$card" ]
+  if ! card="$(svxlink_usb_sound_card "$usb")"
   then
     log info "$name: no sound card on USB device ${usb##*/} (yet), waiting for its sound event"
     return 0
   fi
-  log info "$name: found sound $(describe_card "$card") at $card"
+  log info "$name: found sound $(svxlink_card_describe "$card") at $card"
 
   fix_hidraw "$name" "$card"
 }
@@ -123,16 +88,15 @@ handle_card() {
 
   log info "$name: sysfs path $path"
 
-  if ! usb="$(usb_device "$path")"
+  if ! usb="$(svxlink_usb_device "$path")"
   then
     log info "$name: not a USB sound card, ignoring"
     return 0
   fi
-  log info "$name: part of USB device $(describe_usb "$usb")"
+  log info "$name: part of USB device $(svxlink_usb_describe "$usb")"
 
-  for h in "$usb"/*/*/hidraw/hidraw[0-9]*
+  for h in $(svxlink_usb_hidraws "$usb")
   do
-    [ -e "$h" ] || continue
     found=1
     log info "$name: found ${h##*/} at $h"
     fix_hidraw "${h##*/}" "$path"

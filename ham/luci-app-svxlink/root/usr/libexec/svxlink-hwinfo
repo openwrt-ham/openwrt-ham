@@ -1,0 +1,48 @@
+#!/bin/sh
+# Usage: svxlink-hwinfo
+#
+# Lists the hardware the LuCI pickers offer, one item per line, fields
+# separated by tabs:
+#
+#   card    <number>  <alsa id>  <description>
+#   hidraw  <device>  <alsa id of the sound card on the same USB device, or empty>  <usb description>
+#   serial  <device>
+#   gpiochip <device>
+
+. "${SVXLINK_LIB:-/lib/functions/svxlink.sh}"
+ROOT="$SVXLINK_ROOT"
+
+TAB="$(printf '\t')"
+
+# Sound cards: " 1 [Device         ]: USB-Audio - USB PnP Sound Device"
+sed -n 's/^ *\([0-9][0-9]*\) \[\([^] ]*\) *\]: *\(.*\)$/card\t\1\t\2\t\3/p' \
+  "$ROOT/proc/asound/cards" 2>/dev/null
+
+for h in "$ROOT"/sys/class/hidraw/hidraw[0-9]*
+do
+  [ -e "$h" ] || continue
+  path="$(readlink -f "$h")"
+  id=
+  desc=
+  if usb="$(svxlink_usb_device "$path")"
+  then
+    desc="$(svxlink_usb_describe "$usb")"
+    if card="$(svxlink_usb_sound_card "$usb")"
+    then
+      id="$(svxlink_card_id "$card")"
+    fi
+  fi
+  echo "hidraw$TAB/dev/${h##*/}$TAB$id$TAB$desc"
+done
+
+for d in "$ROOT"/dev/ttyS[0-9]* "$ROOT"/dev/ttyUSB[0-9]* "$ROOT"/dev/ttyACM[0-9]*
+do
+  [ -e "$d" ] && echo "serial$TAB/dev/${d##*/}"
+done
+
+for d in "$ROOT"/dev/gpiochip[0-9]*
+do
+  [ -e "$d" ] && echo "gpiochip$TAB/dev/${d##*/}"
+done
+
+exit 0
