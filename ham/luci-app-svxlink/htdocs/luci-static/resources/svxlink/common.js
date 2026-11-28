@@ -1,7 +1,6 @@
 'use strict';
 'require baseclass';
 'require form';
-'require fs';
 'require rpc';
 'require uci';
 'require ui';
@@ -10,10 +9,45 @@
 //   'require svxlink.common as common'
 
 var CONFIG = 'svxlink';
-var GENERATOR = '/usr/sbin/svxlink-uci2conf';
-var SYSINFO = '/usr/sbin/svxlink-sysinfo';
+
+// rpcd plugin luci.svxlink, /usr/share/rpcd/ucode/svxlink.uc
+var callPreview = rpc.declare({
+  object: 'luci.svxlink',
+  method: 'preview',
+  params: [ 'config' ]
+});
+
+var callSysinfo = rpc.declare({
+  object: 'luci.svxlink',
+  method: 'sysinfo'
+});
 
 var hardwarePromise = null;
+
+// The svxlink config as LuCI currently has it, including changes that are
+// not saved yet: { <section name>: { '.type': ..., <option>: <value> } }.
+// Values are read with uci.get(), which also honours deleted options.
+function currentConfig() {
+  var config = {};
+
+  uci.sections(CONFIG).forEach(function(s) {
+    var name = s['.name'];
+    var section = { '.type': s['.type'] };
+
+    Object.keys(s).forEach(function(opt) {
+      if (opt.charAt(0) == '.')
+        return;
+
+      var value = uci.get(CONFIG, name, opt);
+      if (value != null)
+        section[opt] = value;
+    });
+
+    config[name] = section;
+  });
+
+  return config;
+}
 
 // general.section: the sections the generator writes, in order
 function enabledSections() {
@@ -40,17 +74,10 @@ function setEnabled(section_id, enabled) {
     uci.unset(CONFIG, 'general', 'section');
 }
 
-// Parse the JSON output of svxlink-sysinfo -j. Missing lists become empty,
-// so the views can use them unconditionally.
-function parseSysinfo(stdout) {
-  var info = {};
-
-  try {
-    info = JSON.parse(stdout || '{}') || {};
-  }
-  catch (e) {
-    info = {};
-  }
+// Normalize the reply of luci.svxlink sysinfo (svxlink-sysinfo -j). Missing
+// lists become empty, so the views can use them unconditionally.
+function parseSysinfo(reply) {
+  var info = L.isObject(reply) ? reply : {};
 
   [ 'cards', 'hidraw', 'serial', 'gpiochips', 'languages', 'sound_packages' ].forEach(function(k) {
     if (!Array.isArray(info[k]))
@@ -189,10 +216,10 @@ return baseclass.extend({
 
   hardware: function() {
     if (!hardwarePromise)
-      hardwarePromise = fs.exec(SYSINFO, [ '-j' ]).then(function(res) {
-        return parseSysinfo(res.code == 0 ? res.stdout : '');
+      hardwarePromise = callSysinfo().then(function(res) {
+        return parseSysinfo(res);
       }).catch(function() {
-        return parseSysinfo('');
+        return parseSysinfo(null);
       });
 
     return hardwarePromise;
@@ -249,26 +276,31 @@ return baseclass.extend({
 
   // Show the generated svxlink.conf, including the form's unsaved changes
   preview: function(map) {
-    // Stage the form into the session, like the Save button does, so the
-    // generator sees it. This also validates the form.
-    return map.save(null, true).then(function() {
-      return fs.exec(GENERATOR, [ '-s', rpc.getSessionID() ]);
+    // Move the form's values into LuCI's in-memory UCI state, without
+    // saving them to the session. This also validates the form.
+    return map.parse().then(function() {
+      return callPreview(currentConfig());
     }).then(function(res) {
       var body;
 
-      if (res.code == 0) {
-        body = E('pre', { 'style': 'max-height: 60vh; overflow: auto' }, res.stdout || '');
+      if (res && res.files) {
+        body = Object.keys(res.files).map(function(name) {
+          return E('div', {}, [
+            E('h4', {}, name),
+            E('pre', { 'style': 'max-height: 60vh; overflow: auto' }, [ document.createTextNode(res.files[name]) ])
+          ]);
+        });
       }
       else {
         body = E('div', { 'class': 'alert-message danger' }, [
-          E('p', _('Generating the configuration failed with code %d.').format(res.code)),
-          res.stderr ? E('pre', {}, res.stderr) : ''
+          E('p', _('Generating the configuration failed:')),
+          E('pre', {}, [ document.createTextNode((res && res.error) || _('no reply')) ])
         ]);
       }
 
       ui.showModal(_('Generated configuration'), [
-        E('p', _('Generated from the current settings, including changes that are not applied yet.')),
-        body,
+        E('p', _('Generated from the current settings, including changes that are not saved yet.')),
+        E('div', {}, body),
         E('div', { 'class': 'right' }, [
           E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'))
         ])

@@ -1,0 +1,50 @@
+#!/bin/sh
+#
+# Runs the luci-app-svxlink tests. The rpcd plugin uses the generator
+# library and svxlink-sysinfo from the svxlink package next to this one.
+
+usage() {
+  cat <<USAGE
+Usage: run.sh [-h]
+
+Runs the luci-app-svxlink tests against the files in the source tree.
+
+  -h  Show this help
+USAGE
+}
+
+while getopts h opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+
+TESTS="$(cd "$(dirname "$0")" && pwd)"
+APP="$TESTS/.."
+SVXLINK="$(cd "$APP/../svxlink/files" 2>/dev/null && pwd)"
+
+if ! command -v ucode > /dev/null
+then
+  echo "tests: ucode not found, skipping the luci-app-svxlink tests" >&2
+  exit 0
+fi
+
+if [ -z "$SVXLINK" ]
+then
+  echo "tests: ../svxlink/files not found, skipping the luci-app-svxlink tests" >&2
+  exit 0
+fi
+
+export SVXLINK_SYSINFO="sh $SVXLINK/usr/sbin/svxlink-sysinfo"
+export SVXLINK_LIB="$SVXLINK/lib/functions/svxlink.sh"
+
+if ucode -L "$SVXLINK/usr/share/ucode" "$TESTS/plugin.uc" \
+  "$APP/root/usr/share/rpcd/ucode/svxlink.uc"
+then
+  echo "luci-app-svxlink tests: passed"
+else
+  echo "luci-app-svxlink tests: FAILED"
+  exit 1
+fi

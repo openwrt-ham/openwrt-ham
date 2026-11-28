@@ -8,11 +8,8 @@ import { stdout, stderr } from 'fs';
 import { cursor } from 'uci';
 import { generate, load } from 'svxlink.conf';
 
-// For testing: where rpcd keeps the session changes
-const RPCD_DIR = getenv('SVXLINK_RPCD_DIR') || '/var/run/rpcd';
-
 function usage(fd) {
-  fd.write(`Usage: svxlink-uci2conf [-h] [-s <sid>]
+  fd.write(`Usage: svxlink-uci2conf [-h]
 
 Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
 
@@ -22,50 +19,26 @@ Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
 - If GLOBAL has no "logics" option, LOGICS is set to the listed sections
   of type "logic", in list order.
 
-  -s <sid>  Include the uncommitted changes of this LuCI/rpcd session
-            (used by the Preview button in LuCI)
-  -h        Show this help
+  -h  Show this help
 `);
 }
 
-function die_usage() {
+for (let arg in ARGV) {
+  if (arg == '-h') {
+    usage(stdout);
+    exit(0);
+  }
+
   usage(stderr);
   exit(1);
 }
 
-function fail(msg) {
-  stderr.write(`svxlink-uci2conf: ${msg}\n`);
-  exit(1);
-}
-
-let save_dir = null;
-
-for (let i = 0; i < length(ARGV); i++) {
-  switch (ARGV[i]) {
-  case '-h':
-    usage(stdout);
-    exit(0);
-
-  case '-s':
-    let sid = ARGV[++i];
-    if (sid == null)
-      die_usage();
-    if (!match(sid, /^[0-9a-f]{32}$/))
-      fail(`invalid session id '${sid}'`);
-    save_dir = `${RPCD_DIR}/uci-${sid}`;
-    break;
-
-  default:
-    die_usage();
-  }
-}
-
 try {
-  let cur = cursor(getenv('UCI_CONFIG_DIR') || null, save_dir);
-  let files = generate(load(cur));
+  let files = generate(load(cursor(getenv('UCI_CONFIG_DIR') || null)));
 
   stdout.write(files['svxlink.conf']);
 }
 catch (e) {
-  fail(e.message);
+  stderr.write(`svxlink-uci2conf: ${e.message}\n`);
+  exit(1);
 }

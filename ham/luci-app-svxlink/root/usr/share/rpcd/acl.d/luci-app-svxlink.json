@@ -1,13 +1,9 @@
 {
   "luci-app-svxlink": {
-    "description": "Grant UCI access for luci-app-svxlink",
+    "description": "Grant access for luci-app-svxlink",
     "read": {
-      "file": {
-        "/usr/sbin/svxlink-uci2conf -s *": [ "exec" ],
-        "/usr/sbin/svxlink-sysinfo -j": [ "exec" ]
-      },
       "ubus": {
-        "file": [ "exec" ]
+        "luci.svxlink": [ "preview", "sysinfo" ]
       },
       "uci": [ "svxlink" ]
     },
