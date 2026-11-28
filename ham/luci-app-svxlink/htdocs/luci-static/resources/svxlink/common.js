@@ -11,7 +11,7 @@
 
 var CONFIG = 'svxlink';
 var GENERATOR = '/usr/sbin/svxlink-uci2conf';
-var HWINFO = '/usr/sbin/svxlink-hwinfo';
+var SYSINFO = '/usr/sbin/svxlink-sysinfo';
 
 var hardwarePromise = null;
 
@@ -40,30 +40,24 @@ function setEnabled(section_id, enabled) {
     uci.unset(CONFIG, 'general', 'section');
 }
 
-// Parse the tab separated output of svxlink-hwinfo
-function parseHardware(stdout) {
-  var hw = { cards: [], hidraw: [], serial: [], gpiochip: [] };
+// Parse the JSON output of svxlink-sysinfo -j. Missing lists become empty,
+// so the views can use them unconditionally.
+function parseSysinfo(stdout) {
+  var info = {};
 
-  (stdout || '').split('\n').forEach(function(line) {
-    var f = line.split('\t');
+  try {
+    info = JSON.parse(stdout || '{}') || {};
+  }
+  catch (e) {
+    info = {};
+  }
 
-    switch (f[0]) {
-    case 'card':
-      hw.cards.push({ number: f[1], id: f[2], description: f[3] || '' });
-      break;
-    case 'hidraw':
-      hw.hidraw.push({ device: f[1], card: f[2] || '', description: f[3] || '' });
-      break;
-    case 'serial':
-      hw.serial.push(f[1]);
-      break;
-    case 'gpiochip':
-      hw.gpiochip.push(f[1]);
-      break;
-    }
+  [ 'cards', 'hidraw', 'serial', 'gpiochips', 'languages', 'sound_packages' ].forEach(function(k) {
+    if (!Array.isArray(info[k]))
+      info[k] = [];
   });
 
-  return hw;
+  return info;
 }
 
 return baseclass.extend({
@@ -195,10 +189,10 @@ return baseclass.extend({
 
   hardware: function() {
     if (!hardwarePromise)
-      hardwarePromise = fs.exec(HWINFO).then(function(res) {
-        return parseHardware(res.code == 0 ? res.stdout : '');
+      hardwarePromise = fs.exec(SYSINFO, [ '-j' ]).then(function(res) {
+        return parseSysinfo(res.code == 0 ? res.stdout : '');
       }).catch(function() {
-        return parseHardware('');
+        return parseSysinfo('');
       });
 
     return hardwarePromise;
@@ -225,7 +219,7 @@ return baseclass.extend({
     hw.hidraw.forEach(function(h) {
       o.value(h.device, h.card
         ? _('%s (sound card %s)').format(h.device, h.card)
-        : '%s (%s)'.format(h.device, h.description || _('no sound card')));
+        : '%s (%s)'.format(h.device, h.usb || _('no sound card')));
     });
 
     return o;
@@ -244,7 +238,7 @@ return baseclass.extend({
   gpiochipOption: function(s, tab, hw, name, title, description) {
     var o = this.opt(s, tab, form.Value, name, title, description);
 
-    hw.gpiochip.forEach(function(dev) {
+    hw.gpiochips.forEach(function(dev) {
       o.value(dev);
     });
 

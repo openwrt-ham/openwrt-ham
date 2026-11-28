@@ -4,7 +4,7 @@
     "read": {
       "file": {
         "/usr/sbin/svxlink-uci2conf -s *": [ "exec" ],
-        "/usr/sbin/svxlink-hwinfo": [ "exec" ]
+        "/usr/sbin/svxlink-sysinfo -j": [ "exec" ]
       },
       "ubus": {
         "file": [ "exec" ]

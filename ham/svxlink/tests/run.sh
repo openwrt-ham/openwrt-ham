@@ -88,6 +88,19 @@ do
   fi
 done
 
+# Shell tests
+for t in "$TESTS"/*.sh
+do
+  [ "$(basename "$t")" = run.sh ] && continue
+  if sh "$t" > "$work/out" 2>&1
+  then
+    passed=$((passed + 1))
+  else
+    fail "$(basename "$t")"
+    sed "s/^/  /" "$work/out"
+  fi
+done
+
 # Unit tests
 for t in "$TESTS"/*.uc
 do

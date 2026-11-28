@@ -1,0 +1,174 @@
+#!/bin/sh
+
+usage() {
+  cat <<EOF
+Usage: svxlink-sysinfo [-h] [-j]
+
+Lists what svxlink can use on this system: sound cards, HID devices (with
+the sound card on the same USB device), serial ports, GPIO chips, and the
+installed sound languages and sound packages.
+
+  -j  Output JSON (used by LuCI)
+  -h  Show this help
+EOF
+}
+
+json=0
+while getopts hj opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    j) json=1 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+
+. "${SVXLINK_LIB:-/lib/functions/svxlink.sh}"
+. /usr/share/libubox/jshn.sh
+
+ROOT="$SVXLINK_ROOT"
+SOUNDS="$ROOT/usr/share/svxlink/sounds"
+TAB="$(printf '\t')"
+
+# --- Output: JSON with -j, readable text otherwise ---------------------------
+
+count=0
+
+# begin <json name> <title>
+begin() {
+  count=0
+  if [ "$json" = 1 ]
+  then
+    json_add_array "$1"
+  else
+    echo "$2:"
+  fi
+}
+
+end() {
+  if [ "$json" = 1 ]
+  then
+    json_close_array
+  elif [ "$count" = 0 ]
+  then
+    echo "  (none)"
+  fi
+}
+
+# value <value>: a list of plain values
+value() {
+  count=$((count + 1))
+  if [ "$json" = 1 ]
+  then
+    json_add_string "" "$1"
+  else
+    echo "  $1"
+  fi
+}
+
+# item <text> <key> <value> [<key> <value>...]: a list of objects
+item() {
+  local text="$1"
+  shift
+
+  count=$((count + 1))
+  if [ "$json" = 1 ]
+  then
+    json_add_object
+    while [ $# -ge 2 ]
+    do
+      json_add_string "$1" "$2"
+      shift 2
+    done
+    json_close_object
+  else
+    echo "  $text"
+  fi
+}
+
+[ "$json" = 1 ] && json_init
+
+# --- Sound cards ----------------------------------------------------------
+
+# " 1 [Device         ]: USB-Audio - USB PnP Sound Device"
+cards="$(sed -n 's/^ *\([0-9][0-9]*\) \[\([^] ]*\) *\]: *\(.*\)$/\1\t\2\t\3/p' \
+  "$ROOT/proc/asound/cards" 2>/dev/null)"
+
+begin cards "Sound cards"
+while IFS="$TAB" read -r number id description
+do
+  [ -n "$number" ] || continue
+  item "$number  $id  $description" number "$number" id "$id" description "$description"
+done <<EOF
+$cards
+EOF
+end
+
+# --- HID devices ----------------------------------------------------------
+
+begin hidraw "HID devices"
+for h in "$ROOT"/sys/class/hidraw/hidraw[0-9]*
+do
+  [ -e "$h" ] || continue
+  card=
+  usb=
+  if dev="$(svxlink_usb_device "$(readlink -f "$h")")"
+  then
+    usb="$(svxlink_usb_describe "$dev")"
+    if c="$(svxlink_usb_sound_card "$dev")"
+    then
+      card="$(svxlink_card_id "$c")"
+    fi
+  fi
+  item "/dev/${h##*/}  sound card: ${card:-none}  USB: ${usb:-none}" \
+    device "/dev/${h##*/}" card "$card" usb "$usb"
+done
+end
+
+# --- Serial ports and GPIO chips -----------------------------------------
+
+begin serial "Serial ports"
+for d in "$ROOT"/dev/ttyS[0-9]* "$ROOT"/dev/ttyUSB[0-9]* "$ROOT"/dev/ttyACM[0-9]*
+do
+  [ -e "$d" ] && value "/dev/${d##*/}"
+done
+end
+
+begin gpiochips "GPIO chips"
+for d in "$ROOT"/dev/gpiochip[0-9]*
+do
+  [ -e "$d" ] && value "/dev/${d##*/}"
+done
+end
+
+# --- Sounds ---------------------------------------------------------------
+
+# Languages are the directories in the sounds directory. A link, like
+# en_US -> en_US-heather-16k, is a language name pointing at a voice.
+begin languages "Sound languages ($SOUNDS)"
+for l in "$SOUNDS"/*
+do
+  [ -d "$l" ] || continue
+  if [ -L "$l" ]
+  then
+    target="$(readlink "$l")"
+    item "${l##*/} -> $target" name "${l##*/}" target "$target"
+  else
+    item "${l##*/}" name "${l##*/}"
+  fi
+done
+end
+
+begin sound_packages "Sound packages"
+if [ -z "$ROOT" ] && command -v apk > /dev/null
+then
+  for p in $(apk list --installed 2>/dev/null | sed -n 's/^\(svxlink-sounds[^ ]*\) .*/\1/p')
+  do
+    value "$p"
+  done
+fi
+end
+
+[ "$json" = 1 ] && json_dump
+
+exit 0
