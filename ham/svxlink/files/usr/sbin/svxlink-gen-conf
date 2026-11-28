@@ -1,0 +1,34 @@
+#!/bin/sh
+
+usage() {
+  cat <<EOF
+Usage: svxlink-gen-conf [-h] <svxlink.conf>
+
+Regenerates <svxlink.conf> from /etc/config/svxlink using svxlink-uci2conf.
+The file is only replaced if its content changed.
+
+  -h  Show this help
+EOF
+}
+
+while getopts h opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+[ $# -eq 1 ] && [ -n "$1" ] || {
+  usage >&2
+  exit 1
+}
+
+out="$1"
+tmp="$out.tmp"
+trap 'rm -f "$tmp"' EXIT
+
+mkdir -p "$(dirname "$out")" || exit 1
+"$(dirname "$0")/svxlink-uci2conf" > "$tmp" || exit 1
+cmp -s "$tmp" "$out" || mv "$tmp" "$out"

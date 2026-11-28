@@ -1,12 +1,27 @@
 #!/bin/sh
-# Usage: svxlink-install-sounds
-#
-# Downloads and installs the en_US "heather" voice for svxlink into
-# /usr/share/svxlink/sounds, and makes it the en_US language.
-#
-# The download is streamed straight into tar, nothing is stored in /tmp.
-# It is unpacked next to the target first, and only replaces an existing
-# installation once the whole download has succeeded.
+
+usage() {
+  cat <<EOF
+Usage: svxlink-install-sounds [-h]
+
+Downloads and installs the en_US "heather" voice for svxlink into
+/usr/share/svxlink/sounds, and makes it the en_US language.
+
+The download is streamed straight into tar, nothing is stored in /tmp.
+It is unpacked next to the target first, and only replaces an existing
+installation once the whole download has succeeded.
+
+  -h  Show this help
+EOF
+}
+
+while getopts h opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
 
 set -e
 # Fail the pipeline if wget or the decompressor fails, not only tar

@@ -3,8 +3,8 @@
     "description": "Grant UCI access for luci-app-svxlink",
     "read": {
       "file": {
-        "/usr/libexec/svxlink-uci2conf --session *": [ "exec" ],
-        "/usr/libexec/svxlink-hwinfo": [ "exec" ]
+        "/usr/sbin/svxlink-uci2conf -s *": [ "exec" ],
+        "/usr/sbin/svxlink-hwinfo": [ "exec" ]
       },
       "ubus": {
         "file": [ "exec" ]

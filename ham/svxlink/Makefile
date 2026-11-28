@@ -34,6 +34,8 @@ define Package/svxlink/install
 	$(CP) $(PKG_INSTALL_DIR)/usr/* $(1)/usr/
 	$(INSTALL_DIR) $(1)/etc
 	$(CP) $(PKG_INSTALL_DIR)/etc/* $(1)/etc/
+	# OpenWrt integration: init script, UCI config, hotplug and tools
+	$(CP) ./files/* $(1)/
 endef
 
 $(eval $(call BuildPackage,svxlink))

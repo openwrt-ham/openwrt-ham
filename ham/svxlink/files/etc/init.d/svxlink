@@ -80,7 +80,7 @@ start_service() {
       ;;
     managed)
       conf="$MANAGED_CONF"
-      /usr/libexec/svxlink-gen-conf "$conf" || return 1
+      /usr/sbin/svxlink-gen-conf "$conf" || return 1
       ;;
     *)
       echo "svxlink: unknown mode '$mode'" >&2

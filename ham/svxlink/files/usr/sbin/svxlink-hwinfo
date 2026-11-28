@@ -1,13 +1,28 @@
 #!/bin/sh
-# Usage: svxlink-hwinfo
-#
-# Lists the hardware the LuCI pickers offer, one item per line, fields
-# separated by tabs:
-#
-#   card    <number>  <alsa id>  <description>
-#   hidraw  <device>  <alsa id of the sound card on the same USB device, or empty>  <usb description>
-#   serial  <device>
-#   gpiochip <device>
+
+usage() {
+  cat <<EOF
+Usage: svxlink-hwinfo [-h]
+
+Lists the hardware the LuCI pickers offer, one item per line, fields
+separated by tabs:
+
+  card    <number>  <alsa id>  <description>
+  hidraw  <device>  <alsa id of the sound card on the same USB device, or empty>  <usb description>
+  serial  <device>
+  gpiochip <device>
+
+  -h  Show this help
+EOF
+}
+
+while getopts h opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
 
 . "${SVXLINK_LIB:-/lib/functions/svxlink.sh}"
 ROOT="$SVXLINK_ROOT"

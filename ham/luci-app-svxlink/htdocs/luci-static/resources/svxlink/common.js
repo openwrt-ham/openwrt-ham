@@ -10,8 +10,8 @@
 //   'require svxlink.common as common'
 
 var CONFIG = 'svxlink';
-var GENERATOR = '/usr/libexec/svxlink-uci2conf';
-var HWINFO = '/usr/libexec/svxlink-hwinfo';
+var GENERATOR = '/usr/sbin/svxlink-uci2conf';
+var HWINFO = '/usr/sbin/svxlink-hwinfo';
 
 var hardwarePromise = null;
 
@@ -258,7 +258,7 @@ return baseclass.extend({
     // Stage the form into the session, like the Save button does, so the
     // generator sees it. This also validates the form.
     return map.save(null, true).then(function() {
-      return fs.exec(GENERATOR, [ '--session', rpc.getSessionID() ]);
+      return fs.exec(GENERATOR, [ '-s', rpc.getSessionID() ]);
     }).then(function(res) {
       var body;
 
