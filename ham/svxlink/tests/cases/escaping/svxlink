@@ -1,0 +1,13 @@
+config svxlink 'general'
+	list section 'Test'
+
+config test 'Test'
+	option plain 'abc'
+	option inner_space '%Y-%m-%d %H:%M:%S'
+	option percent '%c'
+	option leading ' x'
+	option trailing 'x '
+	option backslash 'a\b'
+	option quote 'say "hi"'
+	option starts_with_quote '"q'
+	option hash 'a#b'

@@ -1,8 +1,18 @@
-#!/bin/sh
+#!/usr/bin/ucode
+// Writes svxlink.conf to stdout, generated from /etc/config/svxlink.
+// See /usr/share/ucode/svxlink/conf.uc for the rules.
 
-usage() {
-  cat <<USAGE
-Usage: svxlink-uci2conf [-h] [-s <sid>]
+'use strict';
+
+import { stdout, stderr } from 'fs';
+import { cursor } from 'uci';
+import { generate, load } from 'svxlink.conf';
+
+// For testing: where rpcd keeps the session changes
+const RPCD_DIR = getenv('SVXLINK_RPCD_DIR') || '/var/run/rpcd';
+
+function usage(fd) {
+  fd.write(`Usage: svxlink-uci2conf [-h] [-s <sid>]
 
 Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
 
@@ -15,86 +25,47 @@ Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
   -s <sid>  Include the uncommitted changes of this LuCI/rpcd session
             (used by the Preview button in LuCI)
   -h        Show this help
-USAGE
+`);
 }
 
-# For testing: where rpcd keeps the session changes
-RPCD_DIR="${SVXLINK_RPCD_DIR:-/var/run/rpcd}"
-
-die() {
-  echo "svxlink-uci2conf: $*" >&2
-  exit 1
+function die_usage() {
+  usage(stderr);
+  exit(1);
 }
 
-save_dir=
-while getopts hs: opt
-do
-  case "$opt" in
-    h)
-      usage
-      exit 0
-      ;;
-    s)
-      case "$OPTARG" in
-        ''|*[!0-9a-f]*) die "invalid session id '$OPTARG'" ;;
-      esac
-      [ ${#OPTARG} -eq 32 ] || die "invalid session id '$OPTARG'"
-      save_dir="$RPCD_DIR/uci-$OPTARG"
-      ;;
-    *)
-      usage >&2
-      exit 1
-      ;;
-  esac
-done
-shift $((OPTIND - 1))
-
-[ $# -eq 0 ] || {
-  usage >&2
-  exit 1
+function fail(msg) {
+  stderr.write(`svxlink-uci2conf: ${msg}\n`);
+  exit(1);
 }
 
-uci() {
-  command uci -q ${UCI_CONFIG_DIR:+-c "$UCI_CONFIG_DIR"} ${save_dir:+-P "$save_dir"} "$@"
+let save_dir = null;
+
+for (let i = 0; i < length(ARGV); i++) {
+  switch (ARGV[i]) {
+  case '-h':
+    usage(stdout);
+    exit(0);
+
+  case '-s':
+    let sid = ARGV[++i];
+    if (sid == null)
+      die_usage();
+    if (!match(sid, /^[0-9a-f]{32}$/))
+      fail(`invalid session id '${sid}'`);
+    save_dir = `${RPCD_DIR}/uci-${sid}`;
+    break;
+
+  default:
+    die_usage();
+  }
 }
 
-get() {
-  uci -d , get "svxlink.$1"
+try {
+  let cur = cursor(getenv('UCI_CONFIG_DIR') || null, save_dir);
+  let files = generate(load(cur));
+
+  stdout.write(files['svxlink.conf']);
 }
-
-# kv <key> <value>
-kv() {
-  case "$2" in
-    *[[:space:]%]*) printf '%s="%s"\n' "$1" "$2" ;;
-    *) printf '%s=%s\n' "$1" "$2" ;;
-  esac
+catch (e) {
+  fail(e.message);
 }
-
-sections="$(get general.section | tr , ' ')"
-[ -n "$sections" ] || die "general.section is empty"
-
-echo "# Generated from /etc/config/svxlink. Do not edit."
-
-for sec in $sections
-do
-  type="$(get "$sec")" || die "general.section: no such section '$sec'"
-  [ "$type" != svxlink ] || die "general.section: '$sec' can't be written"
-
-  echo
-  echo "[$sec]"
-  uci show "svxlink.$sec" | sed -n "s/^svxlink\.$sec\.\([^=]*\)=.*/\1/p" |
-  while read -r opt
-  do
-    kv "$(echo "$opt" | tr 'a-z' 'A-Z')" "$(get "$sec.$opt")"
-  done
-
-  if [ "$sec" = GLOBAL ] && ! get GLOBAL.logics > /dev/null
-  then
-    logics=
-    for s in $sections
-    do
-      [ "$(get "$s")" = logic ] && logics="${logics:+$logics,}$s"
-    done
-    [ -z "$logics" ] || kv LOGICS "$logics"
-  fi
-done

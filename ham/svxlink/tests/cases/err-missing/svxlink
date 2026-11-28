@@ -1,0 +1,2 @@
+config svxlink 'general'
+	list section 'Nope'
