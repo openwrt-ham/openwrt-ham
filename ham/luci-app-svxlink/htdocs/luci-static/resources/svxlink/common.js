@@ -125,10 +125,15 @@ return baseclass.extend({
     });
   },
 
-  // Add a modal-only option (not shown as a grid column)
+  // Add a modal-only option (not shown as a grid column).
+  //
+  // retain: keep the value when the option is hidden by depends(), e.g.
+  // the serial port settings while the squelch detector is VOX. The config
+  // can contain settings from before, and switching back must not lose them.
   opt: function(s, tab, cls, name, title, description) {
     var o = s.taboption(tab, cls, name, title, description);
     o.modalonly = true;
+    o.retain = true;
     return o;
   },
 
