@@ -267,6 +267,24 @@ return baseclass.extend({
     return o;
   },
 
+  // Language: the installed sound languages (directories and links in
+  // /usr/share/svxlink/sounds). Other values can be typed in.
+  languageOption: function(s, tab, hw, name, description, placeholder) {
+    var o = this.opt(s, tab, form.Value, name, _('Language'),
+      (description ? description + ' ' : '') + (hw.languages.length
+        ? _('The installed languages are listed.')
+        : _('No sounds are installed, see Install on the SvxLink tab.')));
+
+    hw.languages.forEach(function(l) {
+      o.value(l.name, l.target ? '%s (%s)'.format(l.name, l.target) : l.name);
+    });
+
+    // svxlink's default when not set
+    o.placeholder = placeholder;
+
+    return o;
+  },
+
   serialOption: function(s, tab, hw, name, title, description) {
     var o = this.opt(s, tab, form.Value, name, title, description);
 

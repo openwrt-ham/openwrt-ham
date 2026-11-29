@@ -9,7 +9,7 @@
 //
 //   [ option, title, for, kind, description ]
 //
-// kind: 'text' (default), 'uint', 'bool', 'textarea', 'password'
+// kind: 'text' (default), 'uint', 'bool', 'textarea', 'password', 'lang'
 var FIELDS = [
   // EchoLink
   [ 'callsign', _('Callsign'), [ 'EchoLink' ], 'text', _('EchoLink callsign, e.g. LA1ABC-L.') ],
@@ -36,6 +36,7 @@ var FIELDS = [
   [ 'autocon_echolink_id', _('Auto-connect node'), [ 'EchoLink' ], 'uint' ],
   [ 'autocon_time', _('Auto-connect interval'), [ 'EchoLink' ], 'uint', _('Seconds.') ],
   [ 'use_gsm_only', _('GSM codec only'), [ 'EchoLink' ], 'bool' ],
+  [ 'default_lang', _('Language'), [ 'EchoLink' ], 'lang', _('Language of the EchoLink announcements.') ],
   [ 'command_pty', _('Command PTY'), [ 'EchoLink' ] ],
   [ 'local_rgr_sound', _('Local roger beep'), [ 'EchoLink' ], 'bool' ],
   [ 'remote_rgr_sound', _('Remote roger beep'), [ 'EchoLink' ], 'bool' ],
@@ -96,7 +97,8 @@ return view.extend({
     return common.load();
   },
 
-  render: function() {
+  render: function(data) {
+    var hw = data[1];
     var m, s, o;
 
     m = new form.Map(common.CONFIG);
@@ -142,7 +144,10 @@ return view.extend({
       var kind = f[3] || 'text';
       var o;
 
-      if (kind == 'bool')
+      if (kind == 'lang')
+        // ModuleEchoLink.conf(5): defaults to the logic's language
+        o = common.languageOption(s, 'settings', hw, f[0], f[4], _('Default (same as the logic)'));
+      else if (kind == 'bool')
         o = common.boolOption(s, 'settings', f[0], f[1], f[4]);
       else if (kind == 'textarea')
         o = common.opt(s, 'settings', form.TextValue, f[0], f[1], f[4]);

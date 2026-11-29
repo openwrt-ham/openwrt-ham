@@ -9,7 +9,8 @@ return view.extend({
     return common.load();
   },
 
-  render: function() {
+  render: function(data) {
+    var hw = data[1];
     var m, s, o;
 
     m = new form.Map(common.CONFIG);
@@ -51,10 +52,9 @@ return view.extend({
         o.value(sec['.name'], sec.name ? '%s (%s)'.format(sec['.name'], sec.name) : sec['.name']);
     });
 
-    o = common.opt(s, 'basic', form.Value, 'default_lang', _('Language'),
-      _('Language of the announcements. The sound files must be installed.'));
-    o.value('en_US');
-    o.placeholder = _('Default (en_US)');
+    common.languageOption(s, 'basic', hw, 'default_lang',
+      _('Language of the announcements.'),
+      _('Default (en_US)'));  // svxlink.conf(5), DEFAULT_LANG
 
     // --- Identification ---
 
