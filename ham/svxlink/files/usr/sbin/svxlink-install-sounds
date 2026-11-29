@@ -1,37 +1,86 @@
 #!/bin/sh
 
-usage() {
-  cat <<EOF
-Usage: svxlink-install-sounds [-h]
-
-Downloads and installs the en_US "heather" voice for svxlink into
-/usr/share/svxlink/sounds, and makes it the en_US language.
-
-The download is streamed straight into tar, nothing is stored in /tmp.
-It is unpacked next to the target first, and only replaces an existing
-installation once the whole download has succeeded.
-
-  -h  Show this help
-EOF
-}
-
-while getopts h opt
-do
-  case "$opt" in
-    h) usage; exit 0 ;;
-    *) usage >&2; exit 1 ;;
-  esac
-done
-
-set -e
-# Fail the pipeline if wget or the decompressor fails, not only tar
-set -o pipefail
+# For testing: target directory, state files and download URL
+SOUNDS="${SVXLINK_SOUNDS_DIR:-/usr/share/svxlink/sounds}"
+STATE="${SVXLINK_INSTALL_STATE:-/var/run/svxlink-install-sounds}"
 
 VERSION=25.05
 VOICE=en_US-heather-16k
 TARBALL="svxlink-sounds-$VOICE-$VERSION.tar.bz2"
-URL="https://github.com/sm0svx/svxlink-sounds-en_US-heather/releases/download/$VERSION/$TARBALL"
-SOUNDS=/usr/share/svxlink/sounds
+URL="${SVXLINK_SOUNDS_URL:-https://github.com/sm0svx/svxlink-sounds-en_US-heather/releases/download/$VERSION/$TARBALL}"
+
+usage() {
+  cat <<EOF
+Usage: svxlink-install-sounds [-h] [-b | -S]
+
+Downloads and installs the en_US "heather" voice for svxlink into
+$SOUNDS, and makes it the en_US language.
+
+The download is streamed straight into tar, nothing is stored in /tmp.
+It is unpacked next to the target first, and only replaces an existing
+installation once the whole download has succeeded. Needs curl and bzip2.
+
+  -b  Run in the background. The output goes to $STATE.log
+  -S  Show the state of the background job: "running", "finished <exit
+      code>" or "none", followed by the path of its log
+  -h  Show this help
+EOF
+}
+
+background=0
+status=0
+while getopts hbS opt
+do
+  case "$opt" in
+    h) usage; exit 0 ;;
+    b) background=1 ;;
+    S) status=1 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+
+# running: true if the background job is running
+running() {
+  local pid
+
+  pid="$(cat "$STATE.pid" 2>/dev/null)" || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+if [ "$status" = 1 ]
+then
+  if running
+  then
+    echo "running"
+  elif [ -f "$STATE.rc" ]
+  then
+    echo "finished $(cat "$STATE.rc")"
+  else
+    echo "none"
+  fi
+  echo "$STATE.log"
+  exit 0
+fi
+
+if [ "$background" = 1 ]
+then
+  if running
+  then
+    echo "svxlink-install-sounds: already running, see $STATE.log" >&2
+    exit 1
+  fi
+
+  rm -f "$STATE.rc"
+  # All output goes to files, so the caller (e.g. rpcd) isn't kept waiting
+  ( "$0" > "$STATE.log" 2>&1; echo $? > "$STATE.rc" ) < /dev/null > /dev/null 2>&1 &
+  echo $! > "$STATE.pid"
+  echo "Started in the background, see $STATE.log"
+  exit 0
+fi
+
+set -e
+# Fail the pipeline if curl or the decompressor fails, not only tar
+set -o pipefail
 
 # The built-in wget (uclient-fetch) can't download from github.com
 if ! command -v curl > /dev/null

@@ -3,11 +3,14 @@
     "description": "Grant access for luci-app-svxlink",
     "read": {
       "ubus": {
-        "luci.svxlink": [ "preview", "sysinfo" ]
+        "luci.svxlink": [ "preview", "sysinfo", "install_sounds_status" ]
       },
       "uci": [ "svxlink" ]
     },
     "write": {
+      "ubus": {
+        "luci.svxlink": [ "install_sounds" ]
+      },
       "uci": [ "svxlink" ]
     }
   }

@@ -40,6 +40,23 @@ fi
 export SVXLINK_SYSINFO="sh $SVXLINK/usr/sbin/svxlink-sysinfo"
 export SVXLINK_LIB="$SVXLINK/lib/functions/svxlink.sh"
 
+# install_sounds: a small fake voice archive, installed into a temp dir
+work="$(mktemp -d)"
+trap 'rm -rf "${work:?}"' EXIT
+
+if command -v curl > /dev/null && command -v bzip2 > /dev/null
+then
+  mkdir -p "$work/src/en_US-heather-16k"
+  echo fake > "$work/src/en_US-heather-16k/test.wav"
+  (cd "$work/src" && tar -cf - en_US-heather-16k) | bzip2 > "$work/voice.tar.bz2"
+  export SVXLINK_TEST_INSTALL=1
+fi
+
+export SVXLINK_INSTALL_SOUNDS="sh $SVXLINK/usr/sbin/svxlink-install-sounds"
+export SVXLINK_SOUNDS_DIR="$work/sounds"
+export SVXLINK_INSTALL_STATE="$work/state"
+export SVXLINK_SOUNDS_URL="file://$work/voice.tar.bz2"
+
 if ucode -L "$SVXLINK/usr/share/ucode" "$TESTS/plugin.uc" \
   "$APP/root/usr/share/rpcd/ucode/svxlink.uc"
 then

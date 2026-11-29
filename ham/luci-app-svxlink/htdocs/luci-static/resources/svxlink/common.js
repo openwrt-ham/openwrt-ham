@@ -22,6 +22,16 @@ var callSysinfo = rpc.declare({
   method: 'sysinfo'
 });
 
+var callInstallSounds = rpc.declare({
+  object: 'luci.svxlink',
+  method: 'install_sounds'
+});
+
+var callInstallSoundsStatus = rpc.declare({
+  object: 'luci.svxlink',
+  method: 'install_sounds_status'
+});
+
 var hardwarePromise = null;
 
 // The svxlink config as LuCI currently has it, including changes that are
@@ -326,6 +336,93 @@ return baseclass.extend({
     }).catch(function(err) {
       ui.addNotification(null, E('p', _('Unable to get the hardware list: %s').format(err.message || err)));
     });
+  },
+
+  // --- Sound installation --------------------------------------------------
+
+  // Ask, then start svxlink-install-sounds in the background and follow its
+  // log until it finishes
+  installSounds: function() {
+    var self = this;
+
+    ui.showModal(_('Install sounds'), [
+      E('p', _('Downloads the en_US "heather" voice from GitHub and installs it into ' +
+        '<code>/usr/share/svxlink/sounds</code> as the en_US language. ' +
+        'It takes about 20 MB of flash and needs the <code>curl</code> and ' +
+        '<code>bzip2</code> packages. An existing installation is replaced.')),
+      E('div', { 'class': 'right' }, [
+        E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Cancel')), ' ',
+        E('button', {
+          'class': 'btn cbi-button-action important',
+          'click': ui.createHandlerFn(self, 'startInstallSounds')
+        }, _('Install'))
+      ])
+    ]);
+  },
+
+  startInstallSounds: function() {
+    var self = this;
+
+    return callInstallSounds().then(function(res) {
+      if (!res || !res.started) {
+        ui.showModal(_('Install sounds'), [
+          E('div', { 'class': 'alert-message danger' }, [
+            E('p', _('Unable to start the installation:')),
+            E('pre', {}, [ document.createTextNode((res && res.message) || _('no reply')) ])
+          ]),
+          E('div', { 'class': 'right' }, [
+            E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'))
+          ])
+        ]);
+        return;
+      }
+
+      self.followInstallSounds();
+    });
+  },
+
+  followInstallSounds: function() {
+    var state = E('p', { 'class': 'spinning' }, _('Installing…'));
+    var log = E('pre', { 'style': 'max-height: 40vh; overflow: auto' });
+    var close = E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'));
+    var dialog = ui.showModal(_('Install sounds'), [
+      state,
+      log,
+      E('div', { 'class': 'right' }, [ close ])
+    ]);
+
+    function poll() {
+      // Stop when the dialog was closed. LuCI reuses the modal element and
+      // only hides it, so check that it's open and still shows our log.
+      if (!document.body.classList.contains('modal-overlay-active') || !dialog.contains(log))
+        return;
+
+      callInstallSoundsStatus().then(function(res) {
+        log.textContent = (res && res.log) || '';
+        log.scrollTop = log.scrollHeight;
+
+        if (res && res.state == 'running') {
+          window.setTimeout(poll, 2000);
+          return;
+        }
+
+        state.classList.remove('spinning');
+        if (res && res.state == 'finished' && res.code == 0) {
+          state.textContent = _('The sounds are installed. Reload the page to see the new language.');
+          // The language lists come from sysinfo
+          hardwarePromise = null;
+        }
+        else {
+          state.textContent = _('The installation failed, see the log.');
+          state.classList.add('alert-message', 'danger');
+        }
+      }).catch(function(err) {
+        state.classList.remove('spinning');
+        state.textContent = _('Unable to get the installation status: %s').format(err.message || err);
+      });
+    }
+
+    poll();
   },
 
   // --- Preview -------------------------------------------------------------

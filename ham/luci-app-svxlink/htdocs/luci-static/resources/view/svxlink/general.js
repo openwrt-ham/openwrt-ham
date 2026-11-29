@@ -90,6 +90,15 @@ return view.extend({
       return common.showSysinfo();
     };
 
+    o = s.option(form.Button, '_install_sounds', _('Sounds'),
+      _('Download and install the en_US voice. The same as ' +
+        '<code>svxlink-install-sounds</code> on the command line.'));
+    o.inputtitle = _('Install…');
+    o.inputstyle = 'action';
+    o.onclick = function() {
+      return common.installSounds();
+    };
+
     return common.render(m, true);
   }
 });

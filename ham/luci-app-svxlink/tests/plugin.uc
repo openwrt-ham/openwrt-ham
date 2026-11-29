@@ -42,6 +42,30 @@ check('preview without config', plugin.preview.call({ args: {} }), { error: 'mis
 check('sysinfo keys', sort(keys(plugin.sysinfo.call({}))),
   [ 'cards', 'gpiochips', 'hidraw', 'languages', 'serial', 'sound_packages' ]);
 
+// install_sounds / install_sounds_status (tests/run.sh sets up a fake
+// voice archive and a temp state dir, if curl and bzip2 are available)
+if (getenv('SVXLINK_TEST_INSTALL')) {
+  check('install status before', plugin.install_sounds_status.call({}).state, 'none');
+
+  let started = plugin.install_sounds.call({});
+  check('install started', started.started, true);
+  check('install again while running', plugin.install_sounds.call({}).started, false);
+
+  let status;
+  for (let i = 0; i < 30; i++) {
+    status = plugin.install_sounds_status.call({});
+    if (status.state != 'running')
+      break;
+    system('sleep 1');
+  }
+
+  check('install status after', [ status.state, status.code ], [ 'finished', 0 ]);
+  check('install log', match(status.log, /Installed .*en_US-heather-16k/) != null, true);
+}
+else {
+  print('install_sounds: curl or bzip2 missing, not tested\n');
+}
+
 if (failed)
   exit(1);
 
