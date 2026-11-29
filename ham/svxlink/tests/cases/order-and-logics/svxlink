@@ -24,3 +24,11 @@ config rx 'Rx1'
 
 config tx 'Tx1'
 	option type 'Local'
+
+config module 'ModuleHelp'
+	option name 'Help'
+	option id '0'
+
+config module 'ModuleParrot'
+	option name 'Parrot'
+	option id '1'

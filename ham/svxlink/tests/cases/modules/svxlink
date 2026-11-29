@@ -1,0 +1,35 @@
+config svxlink 'general'
+	list section 'GLOBAL'
+	list section 'SimplexLogic'
+	list section 'ModuleParrot'
+
+config global 'GLOBAL'
+	option card_sample_rate '48000'
+
+config logic 'SimplexLogic'
+	option type 'Simplex'
+	list modules 'ModuleParrot'
+	list modules 'ModuleEchoLink'
+	list modules 'ModuleTrx'
+
+config module 'ModuleParrot'
+	option name 'Parrot'
+	option id '1'
+
+config module 'ModuleEchoLink'
+	option name 'EchoLink'
+	option id '2'
+	option description 'Line one
+QTH:     Here'
+
+config module 'ModuleTrx'
+	option name 'Trx'
+	option id '8'
+	option rx 'ModuleTrx:Rx1'
+
+config module 'trx_band_2mfm'
+	option ini_section 'ModuleTrx:Band:2mFM'
+	option fq '144500-145999'
+
+config module 'trx_rx1'
+	option ini_section 'ModuleTrx:Rx1'

@@ -1,0 +1,9 @@
+config svxlink 'general'
+	list section 'GLOBAL'
+	list section 'SimplexLogic'
+
+config global 'GLOBAL'
+	option card_sample_rate '48000'
+
+config logic 'SimplexLogic'
+	list modules 'ModuleHelp'

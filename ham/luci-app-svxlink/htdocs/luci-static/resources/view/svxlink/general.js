@@ -51,7 +51,8 @@ return view.extend({
       _('The sections written to the generated configuration, in this order. ' +
         'Drag to reorder. The Enabled checkboxes on the other tabs edit this list too.'));
     uci.sections(common.CONFIG).forEach(function(sec) {
-      if (sec['.type'] != 'svxlink')
+      // Modules are always written, so they aren't in this list
+      if (sec['.type'] != 'svxlink' && sec['.type'] != 'module')
         o.value(sec['.name'], '%s (%s)'.format(sec['.name'], sec['.type']));
     });
 

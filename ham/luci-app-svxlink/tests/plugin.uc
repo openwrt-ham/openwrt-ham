@@ -18,7 +18,9 @@ let config = {
   general: { '.type': 'svxlink', enabled: '1', section: [ 'GLOBAL', 'SimplexLogic', 'Rx1' ] },
   GLOBAL: { '.type': 'global', card_sample_rate: '48000' },
   SimplexLogic: { '.type': 'logic', type: 'Simplex', callsign: 'LA1ABC', modules: [ 'ModuleHelp', 'ModuleParrot' ] },
-  Rx1: { '.type': 'rx', audio_dev: 'alsa:plughw:CARD=Device', note: 'say "hi"' }
+  Rx1: { '.type': 'rx', audio_dev: 'alsa:plughw:CARD=Device', note: 'say "hi"' },
+  ModuleHelp: { '.type': 'module', name: 'Help', id: '0' },
+  ModuleParrot: { '.type': 'module', name: 'Parrot', id: '1' }
 };
 
 check('preview', plugin.preview.call({ args: { config } }), {
@@ -26,7 +28,9 @@ check('preview', plugin.preview.call({ args: { config } }), {
     'svxlink.conf': '# Generated from /etc/config/svxlink. Do not edit.\n' +
       '\n[GLOBAL]\nCARD_SAMPLE_RATE=48000\nLOGICS=SimplexLogic\n' +
       '\n[SimplexLogic]\nTYPE=Simplex\nCALLSIGN=LA1ABC\nMODULES=ModuleHelp,ModuleParrot\n' +
-      '\n[Rx1]\nAUDIO_DEV=alsa:plughw:CARD=Device\nNOTE=say \\"hi\\"\n'
+      '\n[Rx1]\nAUDIO_DEV=alsa:plughw:CARD=Device\nNOTE=say \\"hi\\"\n' +
+      '\n[ModuleHelp]\nNAME=Help\nID=0\n' +
+      '\n[ModuleParrot]\nNAME=Parrot\nID=1\n'
   }
 });
 

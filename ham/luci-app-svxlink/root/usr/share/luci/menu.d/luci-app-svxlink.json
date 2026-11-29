@@ -37,6 +37,15 @@
     }
   },
 
+  "admin/services/svxlink/modules": {
+    "title": "Modules",
+    "order": 35,
+    "action": {
+      "type": "view",
+      "path": "svxlink/modules"
+    }
+  },
+
   "admin/services/svxlink/receivers": {
     "title": "Receivers",
     "order": 40,

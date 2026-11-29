@@ -1,13 +1,8 @@
 'use strict';
 'require view';
 'require form';
+'require uci';
 'require svxlink.common as common';
-
-var MODULES = [
-  'ModuleHelp', 'ModuleParrot', 'ModuleEchoLink', 'ModuleTclVoiceMail',
-  'ModuleDtmfRepeater', 'ModuleMetarInfo', 'ModuleFrn', 'ModuleTrx',
-  'ModulePropagationMonitor', 'ModuleSelCallEnc'
-];
 
 return view.extend({
   load: function() {
@@ -49,9 +44,11 @@ return view.extend({
     common.sectionRefOption(s, 'basic', 'tx', _('Transmitter'), 'tx');
 
     o = common.opt(s, 'basic', form.DynamicList, 'modules', _('Modules'),
-      _('Each module is configured in <code>/etc/svxlink/svxlink.d/&lt;module&gt;.conf</code>.'));
-    MODULES.forEach(function(name) {
-      o.value(name);
+      _('Modules to load. They are configured on the Modules tab.'));
+    uci.sections(common.CONFIG, 'module').forEach(function(sec) {
+      // Skip the extra sections modules use, like ModuleTrx:Band:2mFM
+      if (sec.ini_section == null)
+        o.value(sec['.name'], sec.name ? '%s (%s)'.format(sec['.name'], sec.name) : sec['.name']);
     });
 
     o = common.opt(s, 'basic', form.Value, 'default_lang', _('Language'),

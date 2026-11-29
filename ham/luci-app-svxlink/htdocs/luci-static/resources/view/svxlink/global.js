@@ -53,8 +53,9 @@ return view.extend({
     o.placeholder = '/usr/lib/svxlink';
 
     o = s.taboption('advanced', form.Value, 'cfg_dir', _('Module config directory'),
-      _('Absolute path; module configs are read from here.'));
-    o.placeholder = '/etc/svxlink/svxlink.d';
+      _('Leave empty: the modules come from the Modules tab. When set, svxlink also reads every ' +
+        '<code>*.conf</code> in this directory, e.g. <code>/etc/svxlink/svxlink.d</code>, and ' +
+        'settings there override the Modules tab.'));
 
     return common.render(m);
   }
