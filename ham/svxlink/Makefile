@@ -1,10 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=svxlink
-include $(CURDIR)/version.mk
+include $(CURDIR)/../version.mk
 
 PKG_VERSION:=$(SVXLINK_VERSION)
-PKG_RELEASE:=1
+PKG_RELEASE:=$(SVXLINK_RELEASE)
+PKG_FILE_DEPENDS += $(CURDIR)/../version.mk
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/sm0svx/svxlink/tar.gz/$(PKG_VERSION)?

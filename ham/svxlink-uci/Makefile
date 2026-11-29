@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=svxlink-uci
-# Same version as svxlink. PKG_RELEASE counts changes to this package.
-include $(CURDIR)/../svxlink/version.mk
+include $(CURDIR)/../version.mk
 
 PKG_VERSION:=$(SVXLINK_VERSION)
-PKG_RELEASE:=1
+PKG_RELEASE:=$(SVXLINK_RELEASE)
+PKG_FILE_DEPENDS += $(CURDIR)/../version.mk
 
 PKG_LICENSE:=GPL-2.0-or-later
 
@@ -17,7 +17,7 @@ define Package/svxlink-uci
   TITLE:=UCI configuration, init script and tools for SvxLink
   DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +jshn
   # Runtime-only dependency: building this package must not build svxlink
-  EXTRA_DEPENDS:=svxlink (>=$(SVXLINK_VERSION))
+  EXTRA_DEPENDS:=svxlink (=$(SVXLINK_VERSION)-r$(SVXLINK_RELEASE))
   PKGARCH:=all
 endef
 
@@ -28,8 +28,6 @@ define Package/svxlink-uci/description
   svxlink-install-sounds.
 endef
 
-# Nothing to compile, the package is made of scripts. Run the tests instead;
-# tests/run.sh skips them if ucode isn't available on the build host.
 define Build/Compile
 	./tests/run.sh
 endef
