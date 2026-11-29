@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Runs the svxlink package tests against the files in this source tree.
+# Runs the svxlink-uci package tests against the files in this source tree.
 #
 # Usage: tests/run.sh [-h]
 #
@@ -10,7 +10,7 @@ usage() {
   cat <<USAGE
 Usage: run.sh [-h]
 
-Runs the svxlink package tests against the files in the source tree.
+Runs the svxlink-uci package tests against the files in the source tree.
 
   -h  Show this help
 USAGE
@@ -30,7 +30,7 @@ UCODE="ucode -L $FILES/usr/share/ucode"
 
 if ! command -v ucode > /dev/null
 then
-  echo "tests: ucode not found, skipping the svxlink tests" >&2
+  echo "tests: ucode not found, skipping the svxlink-uci tests" >&2
   exit 0
 fi
 
@@ -113,5 +113,5 @@ do
   fi
 done
 
-echo "svxlink tests: $passed passed, $failed failed"
+echo "svxlink-uci tests: $passed passed, $failed failed"
 [ $failed -eq 0 ]

@@ -1,7 +1,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=svxlink
-PKG_VERSION:=26.05.2
+include $(CURDIR)/version.mk
+
+PKG_VERSION:=$(SVXLINK_VERSION)
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
@@ -29,20 +31,11 @@ define Package/svxlink
   DEPENDS:=+libstdcpp +libpopt +tcl +libgcrypt +jsoncpp +alsa-lib +libopenssl +alsa-lib +libcurl +libgsm +libsigcxx +libspeex +libogg +libopus
 endef
 
-# Run the tests of the OpenWrt integration (files/) after compiling.
-# tests/run.sh skips them if ucode isn't available on the build host.
-define Build/Compile/svxlink-tests
-	./tests/run.sh
-endef
-Hooks/Compile/Post += Build/Compile/svxlink-tests
-
 define Package/svxlink/install
 	$(INSTALL_DIR) $(1)/usr
 	$(CP) $(PKG_INSTALL_DIR)/usr/* $(1)/usr/
 	$(INSTALL_DIR) $(1)/etc
 	$(CP) $(PKG_INSTALL_DIR)/etc/* $(1)/etc/
-	# OpenWrt integration: init script, UCI config, hotplug and tools
-	$(CP) ./files/* $(1)/
 endef
 
 $(eval $(call BuildPackage,svxlink))
