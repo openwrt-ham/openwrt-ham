@@ -73,12 +73,21 @@ return view.extend({
     s.addremove = false;
 
     o = s.option(form.Button, '_preview', _('Generated configuration'),
-      _('Shows the configuration managed mode would generate from the current settings. ' +
-        'Pending changes are saved, but not applied.'));
+      _('Shows the configuration managed mode would generate from the current settings, ' +
+        'including changes that are not saved yet.'));
     o.inputtitle = _('Preview');
     o.inputstyle = 'action';
     o.onclick = function() {
       return common.preview(m);
+    };
+
+    o = s.option(form.Button, '_sysinfo', _('Detected hardware'),
+      _('Sound cards, HID devices, serial ports, GPIO chips and installed sounds. ' +
+        'The same as <code>svxlink-sysinfo</code> on the command line.'));
+    o.inputtitle = _('Show');
+    o.inputstyle = 'action';
+    o.onclick = function() {
+      return common.showSysinfo();
     };
 
     return common.render(m, true);

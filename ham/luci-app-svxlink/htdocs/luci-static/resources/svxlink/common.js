@@ -277,6 +277,57 @@ return baseclass.extend({
     return o;
   },
 
+  // --- Detected hardware ---------------------------------------------------
+
+  // Show svxlink-sysinfo in a modal. Fetches fresh data, not the cached
+  // hardware() result, so newly plugged devices show up.
+  showSysinfo: function() {
+    return callSysinfo().then(function(reply) {
+      var info = parseSysinfo(reply);
+
+      function table(headers, rows) {
+        if (!rows.length)
+          return E('p', {}, E('em', {}, _('None')));
+
+        return E('table', { 'class': 'table' }, [
+          E('tr', { 'class': 'tr table-titles' }, headers.map(function(h) {
+            return E('th', { 'class': 'th' }, h);
+          }))
+        ].concat(rows.map(function(row) {
+          return E('tr', { 'class': 'tr' }, row.map(function(cell) {
+            return E('td', { 'class': 'td' }, [ document.createTextNode(cell || '') ]);
+          }));
+        })));
+      }
+
+      ui.showModal(_('Detected hardware'), [
+        E('h4', {}, _('Sound cards')),
+        table([ _('Number'), _('Name'), _('Description') ], info.cards.map(function(c) {
+          return [ String(c.number), c.id, c.description ];
+        })),
+        E('h4', {}, _('HID devices')),
+        table([ _('Device'), _('Sound card'), _('USB device') ], info.hidraw.map(function(h) {
+          return [ h.device, h.card || _('none'), h.usb || _('none') ];
+        })),
+        E('h4', {}, _('Serial ports')),
+        table([ _('Device') ], info.serial.map(function(d) { return [ d ]; })),
+        E('h4', {}, _('GPIO chips')),
+        table([ _('Device') ], info.gpiochips.map(function(d) { return [ d ]; })),
+        E('h4', {}, _('Sound languages')),
+        table([ _('Language'), _('Voice') ], info.languages.map(function(l) {
+          return [ l.name, l.target || '' ];
+        })),
+        E('h4', {}, _('Sound packages')),
+        table([ _('Package') ], info.sound_packages.map(function(p) { return [ p ]; })),
+        E('div', { 'class': 'right' }, [
+          E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'))
+        ])
+      ]);
+    }).catch(function(err) {
+      ui.addNotification(null, E('p', _('Unable to get the hardware list: %s').format(err.message || err)));
+    });
+  },
+
   // --- Preview -------------------------------------------------------------
 
   // Show the generated svxlink.conf, including the form's unsaved changes
