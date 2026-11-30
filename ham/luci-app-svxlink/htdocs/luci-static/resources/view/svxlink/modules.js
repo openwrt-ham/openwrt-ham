@@ -99,71 +99,76 @@ return view.extend({
 
   render: function(data) {
     var hw = data[1];
-    var m, s, o;
+    var m, o;
 
     m = new form.Map(common.CONFIG);
 
-    s = common.gridSection(m, 'module', _('Modules'),
-      _('Modules are loaded by the logics that list them. All module sections are ' +
+    var top = common.instances(m, 'module', {
+      title: _('Modules'),
+      description: _('Modules are loaded by the logics that list them. All module sections are ' +
         'written to the generated configuration. Sections with an INI section name ' +
         'are extra sections a module uses, like the bands of the Trx module.'),
-      _('Module'));
+      enabled: false,
+      iniFields: function(s) {
+        common.opt(s, '_ini', form.Value, 'ini_section', _('INI section name'),
+          _('Use this name for the INI section instead of the UCI section name, ' +
+            'for names UCI doesn\'t allow, like <code>ModuleTrx:Band:2mFM</code>.'));
+      },
+      fields: function(s) {
+        s.tab('general', _('General'));
+        s.tab('settings', _('Settings'));
 
-    s.tab('general', _('General'));
-    s.tab('settings', _('Settings'));
+        // --- General ---
 
-    // --- General ---
+        o = s.taboption('general', form.Value, 'name', _('Name'),
+          _('NAME of the module. Selects which settings apply.'));
+        KNOWN.forEach(function(n) {
+          o.value(n);
+        });
 
-    o = s.taboption('general', form.Value, 'name', _('Name'),
-      _('NAME of the module. Selects which settings apply.'));
-    KNOWN.forEach(function(n) {
-      o.value(n);
-    });
-
-    o = s.taboption('general', form.Value, 'id', _('ID'),
-      _('DTMF digits that activate the module.'));
-    o.datatype = 'uinteger';
-
-    o = s.taboption('general', form.Value, 'timeout', _('Timeout'),
-      _('Seconds of inactivity before the module is deactivated.'));
-    o.datatype = 'uinteger';
-
-    o = common.opt(s, 'general', form.Value, 'plugin_name', _('Plugin name'),
-      _('Plugin to load, if it differs from the name, e.g. <code>Tcl</code>.'));
-
-    common.boolOption(s, 'general', 'mute_logic_linking', _('Mute logic linking'),
-      _('Mute linked logics while the module is active.'));
-
-    o = common.opt(s, 'general', form.Value, 'ini_section', _('INI section name'),
-      _('Use this name for the INI section instead of the UCI section name, ' +
-        'for names UCI doesn\'t allow, like <code>ModuleTrx:Band:2mFM</code>.'));
-
-    // --- Settings ---
-
-    FIELDS.forEach(function(f) {
-      var kind = f[3] || 'text';
-      var o;
-
-      if (kind == 'lang')
-        // ModuleEchoLink.conf(5): defaults to the logic's language
-        o = common.languageOption(s, 'settings', hw, f[0], f[4], _('Default (same as the logic)'));
-      else if (kind == 'bool')
-        o = common.boolOption(s, 'settings', f[0], f[1], f[4]);
-      else if (kind == 'textarea')
-        o = common.opt(s, 'settings', form.TextValue, f[0], f[1], f[4]);
-      else
-        o = common.opt(s, 'settings', form.Value, f[0], f[1], f[4]);
-
-      if (kind == 'uint')
+        o = s.taboption('general', form.Value, 'id', _('ID'),
+          _('DTMF digits that activate the module.'));
         o.datatype = 'uinteger';
-      if (kind == 'password')
-        o.password = true;
 
-      f[2].forEach(function(name) {
-        o.depends('name', name);
-      });
+        o = s.taboption('general', form.Value, 'timeout', _('Timeout'),
+          _('Seconds of inactivity before the module is deactivated.'));
+        o.datatype = 'uinteger';
+
+        o = common.opt(s, 'general', form.Value, 'plugin_name', _('Plugin name'),
+          _('Plugin to load, if it differs from the name, e.g. <code>Tcl</code>.'));
+
+        common.boolOption(s, 'general', 'mute_logic_linking', _('Mute logic linking'),
+          _('Mute linked logics while the module is active.'));
+
+        // --- Settings ---
+
+        FIELDS.forEach(function(f) {
+          var kind = f[3] || 'text';
+          var o;
+
+          if (kind == 'lang')
+            // ModuleEchoLink.conf(5): defaults to the logic's language
+            o = common.languageOption(s, 'settings', hw, f[0], f[4], _('Default (same as the logic)'));
+          else if (kind == 'bool')
+            o = common.boolOption(s, 'settings', f[0], f[1], f[4]);
+          else if (kind == 'textarea')
+            o = common.opt(s, 'settings', form.TextValue, f[0], f[1], f[4]);
+          else
+            o = common.opt(s, 'settings', form.Value, f[0], f[1], f[4]);
+
+          if (kind == 'uint')
+            o.datatype = 'uinteger';
+          if (kind == 'password')
+            o.password = true;
+
+          f[2].forEach(function(name) {
+            o.depends('name', name);
+          });
+        });
+
+      }
     });
 
-    return common.render(m);
+    return common.render(m, false, top);
   }
 });

@@ -34,6 +34,24 @@ var callInstallSoundsStatus = rpc.declare({
 
 var hardwarePromise = null;
 
+// One instance (UCI section) as a tab of a tabbed map. LuCI names map tabs
+// after the section type, so all instances would share one tab; this names
+// the tab after the instance instead.
+var InstanceSection = form.NamedSection.extend({
+  render: function() {
+    var section = this.section;
+    // A function, so the title is up to date when the map re-renders,
+    // e.g. after saving
+    var title = (typeof(this.tabtitle) == 'function' ? this.tabtitle() : this.tabtitle) || section;
+
+    return form.NamedSection.prototype.render.apply(this, arguments).then(function(el) {
+      el.setAttribute('data-tab', section);
+      el.setAttribute('data-tab-title', title);
+      return el;
+    });
+  }
+});
+
 // The svxlink config as LuCI currently has it, including changes that are
 // not saved yet: { <section name>: { '.type': ..., <option>: <value> } }.
 // Values are read with uci.get(), which also honours deleted options.
@@ -111,7 +129,10 @@ return baseclass.extend({
 
   // Render a map. The page title goes above the tab row, and the
   // managed-mode tabs get a note on top when their settings are not in use.
-  render: function(map, isGeneral) {
+  // Render a map. The page title goes above the tab row. The elements in
+  // <top> and the manual mode note go above the map, outside of it, so they
+  // survive the map re-rendering itself after saving.
+  render: function(map, isGeneral, top) {
     var managed = this.isManaged();
     var tabmenu = document.querySelector('#tabmenu');
 
@@ -125,47 +146,170 @@ return baseclass.extend({
       map.title = _('SvxLink');
     }
 
-    return map.render().then(function(el) {
-      if (!managed && !isGeneral)
-        el.insertBefore(E('div', { 'class': 'alert-message notice' }, [
+    return map.render().then(function(mapEl) {
+      return E('div', { 'class': 'svxlink-page' }, [
+        // Themes that draw a line between rows skip it on the last row, but
+        // count rows hidden by depends(). Skip it when no visible row follows.
+        E('style', {}, '.svxlink-page .cbi-value:not(:has(~ .cbi-value:not(.hidden))) { border-bottom: 0 }'),
+        (!managed && !isGeneral) ? E('div', { 'class': 'alert-message notice' }, [
           _('SvxLink is in <em>manual</em> mode and uses <code>/etc/svxlink/svxlink.conf</code>. ' +
             'These settings are only used in <em>managed</em> mode, see the SvxLink tab.')
-        ]), el.firstChild);
-      return el;
+        ]) : '',
+        top || '',
+        mapEl
+      ]);
     });
   },
 
-  // Add a modal-only option (not shown as a grid column).
+  // Add an option.
   //
   // retain: keep the value when the option is hidden by depends(), e.g.
   // the serial port settings while the squelch detector is VOX. The config
   // can contain settings from before, and switching back must not lose them.
   opt: function(s, tab, cls, name, title, description) {
     var o = s.taboption(tab, cls, name, title, description);
-    o.modalonly = true;
     o.retain = true;
     return o;
   },
 
-  // Set up a GridSection for one section type
-  gridSection: function(m, type, title, description, modaltitle) {
-    var s = m.section(form.GridSection, type, title, description);
+  // A page with one tab per instance (UCI section) of <type>. Returns the
+  // top part of the page (title, description, adding instances), to pass to
+  // render(). Options:
+  //
+  //   title, description  Of the page
+  //   enabled             The instances can be enabled in general.section;
+  //                       disabled ones are marked in their tab title
+  //   defaults            Options set on new instances, e.g. { type: 'Local' }.
+  //                       A default "type" is shown read-only, it decides
+  //                       which form is shown.
+  //   iniFields(s, sid)   Adds fields to the first block, "Ini Section"
+  //   fields(s, sid)      Adds the fields of instance <sid>. <s> works like a
+  //                       section with tabs: s.tab(name, title) starts a block
+  //                       with a heading, s.taboption(block, ...) adds to it.
+  //
+  // The first block, "Ini Section", has the type, Enabled (with opts.enabled),
+  // opts.iniFields and the Delete button.
+  instances: function(m, type, opts) {
+    var self = this;
 
-    s.addremove = true;
-    s.anonymous = false;
-    s.nodescriptions = true;
-    s.modaltitle = function(section_id) {
-      return modaltitle + ' » ' + section_id;
+    m.tabbed = true;
+
+    uci.sections(CONFIG, type).forEach(function(sec) {
+      var sid = sec['.name'];
+      var s = m.section(InstanceSection, sid, type);
+      var blocks = {};
+      var o;
+
+      s.addremove = false;
+      s.tabtitle = function() {
+        return (opts.enabled && enabledSections().indexOf(sid) < 0)
+          ? _('%s (disabled)').format(sid) : sid;
+      };
+
+      var blockSection = {
+        section: sid,
+        tab: function(name, title) {
+          var b = s.option(form.SectionValue, '_block_' + name, form.NamedSection, sid, type, title);
+          b.subsection.addremove = false;
+          blocks[name] = b.subsection;
+        },
+        taboption: function(block, cls, name, title, description) {
+          return blocks[block].option(cls, name, title, description);
+        }
+      };
+
+      blockSection.tab('_ini', _('Ini Section'));
+
+      if (opts.defaults && opts.defaults.type != null)
+        blockSection.taboption('_ini', form.DummyValue, 'type', _('Type'));
+
+      if (opts.enabled)
+        self.enabledOption(blockSection, '_ini');
+
+      if (opts.iniFields)
+        opts.iniFields(blockSection, sid);
+
+      o = blockSection.taboption('_ini', form.Button, '_delete', _('Delete'),
+        _('Removes %s from the configuration.').format(sid));
+      o.inputtitle = _('Delete %s').format(sid);
+      o.inputstyle = 'remove';
+      o.onclick = function() {
+        return self.deleteInstance(m, sid);
+      };
+
+      opts.fields(blockSection, sid);
+    });
+
+    return E('div', { 'class': 'cbi-section' }, [
+      opts.title ? E('h3', {}, opts.title) : '',
+      opts.description ? E('div', { 'class': 'cbi-section-descr' }, opts.description) : '',
+      this.renderAddInstance(m, type, opts.defaults || {})
+    ]);
+  },
+
+  renderAddInstance: function(m, type, defaults) {
+    var input = E('input', {
+      'type': 'text',
+      'class': 'cbi-input-text',
+      'placeholder': _('Name of the new section')
+    });
+
+    var add = function() {
+      var name = input.value.trim();
+
+      if (!/^[A-Za-z0-9_]+$/.test(name)) {
+        ui.addNotification(null, E('p', _('Invalid name, use letters, digits and _ only.')));
+        return;
+      }
+      if (uci.get(CONFIG, name) != null) {
+        ui.addNotification(null, E('p', _('A section named %s already exists.').format(name)));
+        return;
+      }
+
+      // Keep the form's unsaved changes, then add the section. The page is
+      // reloaded to get a tab for it; LuCI keeps the unsaved changes.
+      return m.save(null, true).then(function() {
+        uci.add(CONFIG, type, name);
+        Object.keys(defaults).forEach(function(k) {
+          uci.set(CONFIG, name, k, defaults[k]);
+        });
+        return uci.save();
+      }).then(function() {
+        window.location.reload();
+      });
     };
 
-    // Deleting a section also removes it from general.section, so the
-    // generator never refers to a missing section
-    s.handleRemove = function(section_id, ev) {
-      setEnabled(section_id, false);
-      return form.GridSection.prototype.handleRemove.apply(this, arguments);
-    };
+    return E('div', { 'class': 'cbi-section-create' }, [
+      input, ' ',
+      E('button', {
+        'class': 'cbi-button cbi-button-add',
+        'click': ui.createHandlerFn(this, add)
+      }, _('Add'))
+    ]);
+  },
 
-    return s;
+  deleteInstance: function(m, sid) {
+    ui.showModal(_('Delete %s').format(sid), [
+      E('p', _('Remove %s from the configuration? The change is applied with Save & Apply.').format(sid)),
+      E('div', { 'class': 'right' }, [
+        E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Cancel')), ' ',
+        E('button', {
+          'class': 'btn cbi-button-negative important',
+          'click': ui.createHandlerFn(this, function() {
+            return m.save(null, true).then(function() {
+              // Also remove it from general.section, so the generator never
+              // refers to a missing section
+              setEnabled(sid, false);
+              uci.remove(CONFIG, sid);
+              return uci.save();
+            }).then(function() {
+              ui.hideModal();
+              window.location.reload();
+            });
+          })
+        }, _('Delete'))
+      ])
+    ]);
   },
 
   // "Enabled" checkbox backed by general.section instead of an option
@@ -174,7 +318,6 @@ return baseclass.extend({
       _('Write this section to the generated configuration. ' +
         'The order is set on the SvxLink tab.'));
 
-    o.editable = true;
     o.rmempty = false;
     o.cfgvalue = function(section_id) {
       return enabledSections().indexOf(section_id) >= 0 ? '1' : '0';
