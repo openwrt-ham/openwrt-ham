@@ -127,8 +127,6 @@ return baseclass.extend({
     return uci.get(CONFIG, 'general', 'mode') == 'managed';
   },
 
-  // Render a map. The page title goes above the tab row, and the
-  // managed-mode tabs get a note on top when their settings are not in use.
   // Render a map. The page title goes above the tab row. The elements in
   // <top> and the manual mode note go above the map, outside of it, so they
   // survive the map re-rendering itself after saving.
@@ -172,23 +170,250 @@ return baseclass.extend({
     return o;
   },
 
-  // A page with one tab per instance (UCI section) of <type>. Returns the
-  // top part of the page (title, description, adding instances), to pass to
-  // render(). Options:
+  // --- Pages built from field lists ----------------------------------------
   //
-  //   title, description  Of the page
-  //   enabled             The instances can be enabled in general.section;
-  //                       disabled ones are marked in their tab title
-  //   defaults            Options set on new instances, e.g. { type: 'Local' }.
-  //                       A default "type" is shown read-only, it decides
-  //                       which form is shown.
-  //   iniFields(s, sid)   Adds fields to the first block, "Ini Section"
-  //   fields(s, sid)      Adds the fields of instance <sid>. <s> works like a
-  //                       section with tabs: s.tab(name, title) starts a block
-  //                       with a heading, s.taboption(block, ...) adds to it.
+  // page(data, p) builds a whole page. data is the view's load() result.
   //
-  // The first block, "Ini Section", has the type, Enabled (with opts.enabled),
-  // opts.iniFields and the Delete button.
+  //   type          UCI section type
+  //   section       Optional: a single section (e.g. 'GLOBAL') instead of one
+  //                 tab per instance of <type>, without Add and Delete
+  //   title, description
+  //   defaults      Options set on new instances, e.g. { type: 'Local' }. A
+  //                 default "type" is shown read-only in "Ini Section"; it
+  //                 decides which form is shown.
+  //   enabled       Show Enabled (membership in general.section)
+  //   typeOption    The option that holds an instance's type, default 'type'.
+  //                 Modules use 'name' (svxlink's NAME).
+  //   types         Instance types to choose from when adding:
+  //                 [ [ value, label, defaults ], ... ]. Without it, the only
+  //                 type is defaults.type. '' is a type without a value.
+  //   namePrefix    Name of a new instance when none is given: prefix + type,
+  //                 e.g. 'Module' gives ModuleEchoLink
+  //   blocks        [ [ key, heading ], ... ] in order, after "Ini Section"
+  //   fields        Field definitions, see field(). block 'ini' puts a field
+  //                 into "Ini Section". "for" limits a field to instances of
+  //                 the listed types; '*' means any type except ''.
+  //
+  // "Ini Section" always has: type, Enabled, the 'ini' fields, Delete.
+  page: function(data, p) {
+    var self = this;
+    var hw = data[1];
+    var m = new form.Map(CONFIG);
+    var typeOption = p.typeOption || 'type';
+
+    // The fields for an instance of the given type
+    var fieldsFor = function(sid, ini) {
+      var type = (sid != null ? uci.get(CONFIG, sid, typeOption) : null) || '';
+
+      return p.fields.filter(function(f) {
+        if ((f.block == 'ini') != ini)
+          return false;
+        if (!f.for)
+          return true;
+        return f.for.indexOf(type) >= 0 || (type != '' && f.for.indexOf('*') >= 0);
+      });
+    };
+
+    var opts = {
+      title: p.title,
+      description: p.description,
+      enabled: p.enabled,
+      defaults: p.defaults,
+      typeOption: typeOption,
+      namePrefix: p.namePrefix,
+      types: p.types || (p.defaults && p.defaults.type != null
+        ? [ [ p.defaults.type, p.defaults.type, p.defaults ] ] : null),
+      fields: function(s, sid) {
+        var fields = fieldsFor(sid, false);
+
+        // Only blocks with fields for this instance get a heading
+        (p.blocks || []).forEach(function(b) {
+          if (fields.some(function(f) { return f.block == b[0]; }))
+            s.tab(b[0], b[1]);
+        });
+        fields.forEach(function(f) {
+          self.field(s, f, hw);
+        });
+      },
+      iniFields: function(s, sid) {
+        fieldsFor(sid, true).forEach(function(f) {
+          self.field(s, f, hw);
+        });
+      }
+    };
+
+    var top = p.section
+      ? this.single(m, p.section, p.type, opts)
+      : this.instances(m, p.type, opts);
+
+    return this.render(m, false, top);
+  },
+
+  // field(s, f, hw): add one field definition to a block section. f:
+  //
+  //   name, title, description, block
+  //   datatype      LuCI datatype, e.g. 'uinteger', 'float', 'range(0,1000)'
+  //   values        Fixed choices [ [ value, label ], ... ] (drop-down);
+  //                 [ '', _('Default') ] for "not set"
+  //   suggest       Suggestions, other values can be typed: [ value, ... ]
+  //                 or [ [ value, label ], ... ]
+  //   choices       Function returning [ [ value, label ], ... ], evaluated
+  //                 when the form loads (e.g. the module sections)
+  //   default, required, placeholder
+  //   depends       { option: value, ... } (all), or an array of those (any)
+  //   kind          'bool' (+ svxDefault: true/false if verified), 'textarea',
+  //                 'password', 'dynlist', 'ref' (+ ref: section type),
+  //                 'callsign', 'language', 'audiodev', 'hiddev', 'serial',
+  //                 'gpiochip'
+  //   validate, write   Functions, for special cases
+  field: function(s, f, hw) {
+    var block = f.block;
+    var o;
+
+    switch (f.kind) {
+    case 'bool':
+      o = this.boolOption(s, block, f.name, f.title, f.description, f.svxDefault);
+      break;
+    case 'textarea':
+      o = this.opt(s, block, form.TextValue, f.name, f.title, f.description);
+      break;
+    case 'password':
+      o = this.opt(s, block, form.Value, f.name, f.title, f.description);
+      o.password = true;
+      break;
+    case 'dynlist':
+      o = this.opt(s, block, form.DynamicList, f.name, f.title, f.description);
+      break;
+    case 'ref':
+      o = this.sectionRefOption(s, block, f.name, f.title, f.ref, f.description);
+      break;
+    case 'callsign':
+      o = this.callsignOption(s, block, f.name, f.title, f.description);
+      break;
+    case 'language':
+      o = this.languageOption(s, block, hw, f.name, f.description, f.placeholder);
+      break;
+    case 'audiodev':
+      o = this.audioDevOption(s, block, hw);
+      break;
+    case 'hiddev':
+      o = this.hidDeviceOption(s, block, hw, f.description);
+      break;
+    case 'serial':
+      o = this.serialOption(s, block, hw, f.name, f.title, f.description);
+      break;
+    case 'gpiochip':
+      o = this.gpiochipOption(s, block, hw, f.name, f.title, f.description);
+      break;
+    default:
+      o = this.opt(s, block, f.values ? form.ListValue : form.Value, f.name, f.title, f.description);
+    }
+
+    (f.values || []).forEach(function(v) {
+      o.value(v[0], v[1]);
+    });
+
+    (f.suggest || []).forEach(function(v) {
+      if (Array.isArray(v))
+        o.value(v[0], v[1]);
+      else
+        o.value(v);
+    });
+
+    if (f.choices) {
+      var load = o.load;
+      o.load = function(section_id) {
+        this.keylist = [];
+        this.vallist = [];
+        f.choices().forEach(L.bind(function(c) {
+          this.value(c[0], c[1]);
+        }, this));
+        return load.apply(this, arguments);
+      };
+    }
+
+    if (f.datatype)
+      o.datatype = f.datatype;
+    if (f.default != null)
+      o.default = f.default;
+    if (f.placeholder != null && f.kind != 'language')
+      o.placeholder = f.placeholder;
+    if (f.required)
+      o.rmempty = false;
+    if (f.validate)
+      o.validate = f.validate;
+    if (f.write)
+      o.write = f.write;
+
+    var deps = f.depends ? (Array.isArray(f.depends) ? f.depends : [ f.depends ]) : [];
+    deps.forEach(function(d) {
+      o.depends(d);
+    });
+
+    o.retain = true;
+
+    return o;
+  },
+
+  // One section with blocks. <cls> is the section class, <deletable> adds
+  // the Delete button. See page() for opts.
+  buildSection: function(m, cls, sid, type, opts, deletable) {
+    var self = this;
+    var s = m.section(cls, sid, type);
+    var blocks = {};
+    var o;
+
+    s.addremove = false;
+
+    // Works like a section with tabs: tab() starts a block with a heading,
+    // taboption() adds to a block
+    var blockSection = {
+      section: sid,
+      tab: function(name, title) {
+        var b = s.option(form.SectionValue, '_block_' + name, form.NamedSection, sid, type, title);
+        b.subsection.addremove = false;
+        blocks[name] = b.subsection;
+      },
+      taboption: function(block, cls, name, title, description) {
+        return blocks[block].option(cls, name, title, description);
+      }
+    };
+
+    blockSection.tab('ini', _('Ini Section'));
+
+    // The type is read-only: it decides which form is shown
+    if (opts.types) {
+      o = blockSection.taboption('ini', form.DummyValue, opts.typeOption, _('Type'));
+      o.cfgvalue = function(section_id) {
+        var value = uci.get(CONFIG, section_id, opts.typeOption) || '';
+        var type = opts.types.filter(function(t) { return t[0] == value; })[0];
+        return type ? type[1] : value;
+      };
+    }
+
+    if (opts.enabled)
+      self.enabledOption(blockSection, 'ini');
+
+    if (opts.iniFields)
+      opts.iniFields(blockSection, sid);
+
+    if (deletable) {
+      o = blockSection.taboption('ini', form.Button, '_delete', _('Delete'),
+        _('Removes %s from the configuration.').format(sid));
+      o.inputtitle = _('Delete %s').format(sid);
+      o.inputstyle = 'remove';
+      o.onclick = function() {
+        return self.deleteInstance(m, sid);
+      };
+    }
+
+    opts.fields(blockSection, sid);
+
+    return s;
+  },
+
+  // One tab per instance of <type>. Returns the top part of the page (title,
+  // description, adding instances) for render().
   instances: function(m, type, opts) {
     var self = this;
 
@@ -196,66 +421,56 @@ return baseclass.extend({
 
     uci.sections(CONFIG, type).forEach(function(sec) {
       var sid = sec['.name'];
-      var s = m.section(InstanceSection, sid, type);
-      var blocks = {};
-      var o;
+      var s = self.buildSection(m, InstanceSection, sid, type, opts, true);
 
-      s.addremove = false;
       s.tabtitle = function() {
         return (opts.enabled && enabledSections().indexOf(sid) < 0)
           ? _('%s (disabled)').format(sid) : sid;
       };
-
-      var blockSection = {
-        section: sid,
-        tab: function(name, title) {
-          var b = s.option(form.SectionValue, '_block_' + name, form.NamedSection, sid, type, title);
-          b.subsection.addremove = false;
-          blocks[name] = b.subsection;
-        },
-        taboption: function(block, cls, name, title, description) {
-          return blocks[block].option(cls, name, title, description);
-        }
-      };
-
-      blockSection.tab('_ini', _('Ini Section'));
-
-      if (opts.defaults && opts.defaults.type != null)
-        blockSection.taboption('_ini', form.DummyValue, 'type', _('Type'));
-
-      if (opts.enabled)
-        self.enabledOption(blockSection, '_ini');
-
-      if (opts.iniFields)
-        opts.iniFields(blockSection, sid);
-
-      o = blockSection.taboption('_ini', form.Button, '_delete', _('Delete'),
-        _('Removes %s from the configuration.').format(sid));
-      o.inputtitle = _('Delete %s').format(sid);
-      o.inputstyle = 'remove';
-      o.onclick = function() {
-        return self.deleteInstance(m, sid);
-      };
-
-      opts.fields(blockSection, sid);
     });
 
     return E('div', { 'class': 'cbi-section' }, [
       opts.title ? E('h3', {}, opts.title) : '',
       opts.description ? E('div', { 'class': 'cbi-section-descr' }, opts.description) : '',
-      this.renderAddInstance(m, type, opts.defaults || {})
+      this.renderAddInstance(m, type, opts)
     ]);
   },
 
-  renderAddInstance: function(m, type, defaults) {
+  // A single section, e.g. GLOBAL. Returns the top part of the page.
+  single: function(m, sid, type, opts) {
+    this.buildSection(m, form.NamedSection, sid, type, opts, false);
+
+    return E('div', { 'class': 'cbi-section' }, [
+      opts.title ? E('h3', {}, opts.title) : '',
+      opts.description ? E('div', { 'class': 'cbi-section-descr' }, opts.description) : ''
+    ]);
+  },
+
+  // The Add row: a name and, with several types, the type of the new
+  // instance. A new instance gets the type's defaults. Without a name, the
+  // name is the type's name prefix + its value, e.g. ModuleEchoLink.
+  renderAddInstance: function(m, type, opts) {
+    var types = opts.types || [ [ '', '', opts.defaults || {} ] ];
     var input = E('input', {
       'type': 'text',
       'class': 'cbi-input-text',
-      'placeholder': _('Name of the new section')
+      'placeholder': opts.namePrefix != null
+        ? _('Name, default %s<type>').format(opts.namePrefix) : _('Name of the new section')
     });
+    var select = E('select', { 'class': 'cbi-input-select' }, types.map(function(t, i) {
+      return E('option', { 'value': i }, t[1]);
+    }));
 
     var add = function() {
+      var t = types[+select.value] || types[0];
+      var defaults = Object.assign({}, t[2] || {});
       var name = input.value.trim();
+
+      if (t[0] != '')
+        defaults[opts.typeOption] = t[0];
+
+      if (name == '' && opts.namePrefix != null && t[0] != '')
+        name = opts.namePrefix + t[0];
 
       if (!/^[A-Za-z0-9_]+$/.test(name)) {
         ui.addNotification(null, E('p', _('Invalid name, use letters, digits and _ only.')));
@@ -279,13 +494,17 @@ return baseclass.extend({
       });
     };
 
-    return E('div', { 'class': 'cbi-section-create' }, [
-      input, ' ',
-      E('button', {
-        'class': 'cbi-button cbi-button-add',
-        'click': ui.createHandlerFn(this, add)
-      }, _('Add'))
-    ]);
+    var children = [ input, ' ' ];
+
+    if (types.length > 1)
+      children.push(select, ' ');
+
+    children.push(E('button', {
+      'class': 'cbi-button cbi-button-add',
+      'click': ui.createHandlerFn(this, add)
+    }, _('Add')));
+
+    return E('div', { 'class': 'cbi-section-create' }, children);
   },
 
   deleteInstance: function(m, sid) {
@@ -368,6 +587,19 @@ return baseclass.extend({
     if (!/^[A-Za-z0-9]{3,}(-[A-Za-z0-9]+)?$/.test(value))
       return _('Expecting a callsign like LA1ABC or LA1ABC-1');
     return true;
+  },
+
+  // Callsign: validated, and written in upper case
+  callsignOption: function(s, tab, name, title, description) {
+    var o = this.opt(s, tab, form.Value, name, title || _('Callsign'), description);
+
+    o.placeholder = 'MYCALL';
+    o.validate = this.validateCallsign;
+    o.write = function(section_id, value) {
+      return form.Value.prototype.write.call(this, section_id, value.toUpperCase());
+    };
+
+    return o;
   },
 
   // --- Hardware ------------------------------------------------------------

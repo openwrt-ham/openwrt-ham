@@ -1,6 +1,5 @@
 'use strict';
 'require view';
-'require form';
 'require svxlink.common as common';
 
 var SQL_DETECTORS = [
@@ -16,219 +15,151 @@ var SQL_DETECTORS = [
   [ 'COMBINE', _('Combination') ]
 ];
 
+var BLOCKS = [
+  [ 'audio', _('Audio') ],
+  [ 'squelch', _('Squelch') ],
+  [ 'siglev', _('Signal level') ],
+  [ 'dtmf', _('DTMF') ]
+];
+
+var FIELDS = [
+  // Audio
+  { block: 'audio', name: 'audio_dev', kind: 'audiodev' },
+  { block: 'audio', name: 'audio_channel', title: _('Audio channel'),
+    description: _('SvxLink can use the left and right channel as two mono channels.'),
+    values: [ [ '0', _('0 (left)') ], [ '1', _('1 (right)') ] ], default: '0' },
+  { block: 'audio', name: 'limiter_thresh', title: _('Limiter threshold'), datatype: 'float',
+    description: _('dBFS. Keeps down the level of overmodulating stations.') },
+  { block: 'audio', name: 'preamp', title: _('Preamplifier'), datatype: 'float',
+    description: _('dB of extra gain, as a last resort if the input level is too low.') },
+  { block: 'audio', name: 'deemphasis', title: _('De-emphasis'), kind: 'bool', svxDefault: false,
+    description: _('Enable when taking audio directly from the discriminator.') },
+  { block: 'audio', name: 'peak_meter', title: _('Peak meter'), kind: 'bool', svxDefault: false,
+    description: _('Log a message when the input audio distorts. Useful when adjusting levels.') },
+
+  // Squelch
+  { block: 'squelch', name: 'sql_det', title: _('Squelch detector'),
+    values: SQL_DETECTORS, default: 'VOX', required: true },
+  { block: 'squelch', name: 'sql_start_delay', title: _('Start delay'), datatype: 'uinteger',
+    description: _('Milliseconds after start-up before the squelch is used. Useful with VOX.') },
+  { block: 'squelch', name: 'sql_delay', title: _('Open delay'), datatype: 'uinteger',
+    description: _('Milliseconds to delay a squelch open indication.') },
+  { block: 'squelch', name: 'sql_hangtime', title: _('Hang time'), datatype: 'uinteger',
+    description: _('Milliseconds the squelch stays open after the detector closes.') },
+  { block: 'squelch', name: 'sql_timeout', title: _('Timeout'), datatype: 'uinteger',
+    description: _('Seconds before users are warned that they talk too long. Empty: no timeout.') },
+
+  { block: 'squelch', name: 'vox_filter_depth', title: _('VOX filter depth'), datatype: 'uinteger',
+    description: _('Milliseconds to average over. Smaller is quicker.'),
+    depends: { sql_det: 'VOX' } },
+  { block: 'squelch', name: 'vox_thresh', title: _('VOX threshold'), datatype: 'uinteger',
+    description: _('Set as low as possible without false openings. Around 1000 is a good start.'),
+    depends: { sql_det: 'VOX' } },
+
+  { block: 'squelch', name: 'ctcss_mode', title: _('CTCSS mode'),
+    description: _('Detection method, see svxlink.conf(5).'),
+    values: [
+      [ '', _('Default') ],
+      [ '1', _('1: Neighbor bins') ],
+      [ '2', _('2: Estimated SNR') ],
+      [ '3', _('3: Estimated SNR + frequency estimation') ],
+      [ '4', _('4: Overlap + estimated SNR + frequency estimation') ]
+    ],
+    depends: { sql_det: 'CTCSS' } },
+  { block: 'squelch', name: 'ctcss_fq', title: _('CTCSS frequency'), datatype: 'ufloat',
+    description: _('Hz, usually 67.0 to 254.1.'),
+    depends: { sql_det: 'CTCSS' } },
+  { block: 'squelch', name: 'ctcss_open_thresh', title: _('CTCSS open threshold'), datatype: 'float',
+    description: _('Estimated SNR in dB.'),
+    depends: { sql_det: 'CTCSS' } },
+  { block: 'squelch', name: 'ctcss_close_thresh', title: _('CTCSS close threshold'), datatype: 'float',
+    description: _('Estimated SNR in dB.'),
+    depends: { sql_det: 'CTCSS' } },
+
+  { block: 'squelch', name: 'serial_port', title: _('Serial port'), kind: 'serial',
+    description: _('Serial port with the squelch (COS) input.'),
+    depends: { sql_det: 'SERIAL' } },
+  { block: 'squelch', name: 'serial_pin', title: _('Serial pin'),
+    description: _('DCD, CTS, DSR or RI. Prefix with ! to invert.'),
+    suggest: [ 'CTS', 'DCD', 'DSR', 'RI', '!CTS', '!DCD', '!DSR', '!RI' ],
+    depends: { sql_det: 'SERIAL' } },
+
+  { block: 'squelch', name: 'hid_device', kind: 'hiddev',
+    description: _('hidraw device of the radio interface. The one on the same USB device as the sound card is usually right.'),
+    depends: { sql_det: 'HIDRAW' } },
+  { block: 'squelch', name: 'hid_sql_pin', title: _('HID squelch pin'),
+    values: [ [ 'VOL_UP' ], [ 'VOL_DN' ], [ 'MUTE_PLAY' ], [ 'MUTE_REC' ] ],
+    depends: { sql_det: 'HIDRAW' } },
+
+  { block: 'squelch', name: 'sql_gpiod_chip', title: _('GPIO chip'), kind: 'gpiochip',
+    depends: { sql_det: 'GPIOD' } },
+  { block: 'squelch', name: 'sql_gpiod_line', title: _('GPIO line'),
+    description: _('Line number or name. Prefix with ! for active low.'),
+    depends: { sql_det: 'GPIOD' } },
+
+  { block: 'squelch', name: 'gpio_sql_pin', title: _('GPIO pin'),
+    description: _('E.g. <code>gpio4</code>. Prefix with ! to invert.'),
+    depends: { sql_det: 'GPIO' } },
+
+  { block: 'squelch', name: 'evdev_devname', title: _('Input device'),
+    description: _('E.g. <code>/dev/input/by-id/...</code>. Use evtest to find it.'),
+    depends: { sql_det: 'EVDEV' } },
+  { block: 'squelch', name: 'evdev_open', title: _('Open event'),
+    description: _('type,code,value, e.g. <code>1,163,1</code>.'),
+    depends: { sql_det: 'EVDEV' } },
+  { block: 'squelch', name: 'evdev_close', title: _('Close event'),
+    description: _('type,code,value, e.g. <code>1,163,0</code>.'),
+    depends: { sql_det: 'EVDEV' } },
+
+  { block: 'squelch', name: 'pty_path', title: _('PTY path'), placeholder: '/tmp/rx1_sql',
+    description: _('Path of the PTY symlink the external script uses.'),
+    depends: { sql_det: 'PTY' } },
+
+  { block: 'squelch', name: 'sql_siglev_open_thresh', title: _('Signal level open threshold'),
+    datatype: 'float', depends: { sql_det: 'SIGLEV' } },
+  { block: 'squelch', name: 'sql_siglev_close_thresh', title: _('Signal level close threshold'),
+    datatype: 'float', depends: { sql_det: 'SIGLEV' } },
+
+  // Signal level
+  { block: 'siglev', name: 'siglev_det', title: _('Signal level detector'),
+    description: _('Only needed for voting or the SIGLEV squelch.'),
+    values: [ [ '', _('Default (NOISE)') ], [ 'NONE' ], [ 'NOISE' ], [ 'TONE' ], [ 'AFSK' ], [ 'SIM' ], [ 'CONST' ] ] },
+  { block: 'siglev', name: 'siglev_slope', title: _('Slope'), datatype: 'float',
+    description: _('See "Calibrating the signal level detector" in svxlink.conf(5).') },
+  { block: 'siglev', name: 'siglev_offset', title: _('Offset'), datatype: 'float' },
+
+  // DTMF
+  { block: 'dtmf', name: 'dtmf_dec_type', title: _('DTMF decoder'), default: 'INTERNAL',
+    values: [
+      [ 'INTERNAL', _('Internal (software)') ],
+      [ 'S54S', _('S54S hardware decoder') ],
+      [ 'PTY', _('PTY (external script)') ]
+    ] },
+  { block: 'dtmf', name: 'dtmf_muting', title: _('Mute DTMF'), kind: 'bool',
+    description: _('Mute the audio while DTMF digits are received.') },
+  { block: 'dtmf', name: 'dtmf_hangtime', title: _('DTMF hang time'), datatype: 'uinteger',
+    description: _('Milliseconds a digit is held after it disappears. Helps with weak signals.') },
+  { block: 'dtmf', name: 'dtmf_serial', title: _('DTMF serial port'), kind: 'serial',
+    description: _('Serial port of the hardware DTMF decoder.'),
+    depends: { dtmf_dec_type: 'S54S' } },
+  { block: 'dtmf', name: 'dtmf_pty', title: _('DTMF PTY path'), placeholder: '/tmp/rx1_dtmf',
+    depends: { dtmf_dec_type: 'PTY' } }
+];
+
 return view.extend({
   load: function() {
     return common.load();
   },
 
   render: function(data) {
-    var hw = data[1];
-    var m, o;
-
-    m = new form.Map(common.CONFIG);
-
-    var top = common.instances(m, 'rx', {
+    return common.page(data, {
+      type: 'rx',
       title: _('Receivers'),
       description: _('Receivers are referenced by the logics. Only the Local type is supported for now.'),
-      enabled: true,
       defaults: { type: 'Local' },
-      fields: function(s) {
-        s.tab('audio', _('Audio'));
-        s.tab('squelch', _('Squelch'));
-        s.tab('siglev', _('Signal level'));
-        s.tab('dtmf', _('DTMF'));
-
-        // --- Audio ---
-
-        common.audioDevOption(s, 'audio', hw);
-
-        o = common.opt(s, 'audio', form.ListValue, 'audio_channel', _('Audio channel'),
-          _('SvxLink can use the left and right channel as two mono channels.'));
-        o.value('0', _('0 (left)'));
-        o.value('1', _('1 (right)'));
-        o.default = '0';
-
-        o = common.opt(s, 'audio', form.Value, 'limiter_thresh', _('Limiter threshold'),
-          _('dBFS. Keeps down the level of overmodulating stations.'));
-        o.datatype = 'float';
-
-        o = common.opt(s, 'audio', form.Value, 'preamp', _('Preamplifier'),
-          _('dB of extra gain, as a last resort if the input level is too low.'));
-        o.datatype = 'float';
-
-        common.boolOption(s, 'audio', 'deemphasis', _('De-emphasis'),
-          _('Enable when taking audio directly from the discriminator.'), false);
-
-        common.boolOption(s, 'audio', 'peak_meter', _('Peak meter'),
-          _('Log a message when the input audio distorts. Useful when adjusting levels.'), false);
-
-        // --- Squelch ---
-
-        o = s.taboption('squelch', form.ListValue, 'sql_det', _('Squelch detector'));
-        SQL_DETECTORS.forEach(function(d) {
-          o.value(d[0], d[1]);
-        });
-        o.default = 'VOX';
-        o.rmempty = false;
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_start_delay', _('Start delay'),
-          _('Milliseconds after start-up before the squelch is used. Useful with VOX.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_delay', _('Open delay'),
-          _('Milliseconds to delay a squelch open indication.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_hangtime', _('Hang time'),
-          _('Milliseconds the squelch stays open after the detector closes.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_timeout', _('Timeout'),
-          _('Seconds before users are warned that they talk too long. Empty: no timeout.'));
-        o.datatype = 'uinteger';
-
-        // VOX
-        o = common.opt(s, 'squelch', form.Value, 'vox_filter_depth', _('VOX filter depth'),
-          _('Milliseconds to average over. Smaller is quicker.'));
-        o.datatype = 'uinteger';
-        o.depends('sql_det', 'VOX');
-
-        o = common.opt(s, 'squelch', form.Value, 'vox_thresh', _('VOX threshold'),
-          _('Set as low as possible without false openings. Around 1000 is a good start.'));
-        o.datatype = 'uinteger';
-        o.depends('sql_det', 'VOX');
-
-        // CTCSS
-        o = common.opt(s, 'squelch', form.ListValue, 'ctcss_mode', _('CTCSS mode'),
-          _('Detection method, see svxlink.conf(5).'));
-        o.value('', _('Default'));
-        o.value('1', _('1: Neighbor bins'));
-        o.value('2', _('2: Estimated SNR'));
-        o.value('3', _('3: Estimated SNR + frequency estimation'));
-        o.value('4', _('4: Overlap + estimated SNR + frequency estimation'));
-        o.depends('sql_det', 'CTCSS');
-
-        o = common.opt(s, 'squelch', form.Value, 'ctcss_fq', _('CTCSS frequency'),
-          _('Hz, usually 67.0 to 254.1.'));
-        o.datatype = 'ufloat';
-        o.depends('sql_det', 'CTCSS');
-
-        o = common.opt(s, 'squelch', form.Value, 'ctcss_open_thresh', _('CTCSS open threshold'),
-          _('Estimated SNR in dB.'));
-        o.datatype = 'float';
-        o.depends('sql_det', 'CTCSS');
-
-        o = common.opt(s, 'squelch', form.Value, 'ctcss_close_thresh', _('CTCSS close threshold'),
-          _('Estimated SNR in dB.'));
-        o.datatype = 'float';
-        o.depends('sql_det', 'CTCSS');
-
-        // SERIAL
-        o = common.serialOption(s, 'squelch', hw, 'serial_port', _('Serial port'),
-          _('Serial port with the squelch (COS) input.'));
-        o.depends('sql_det', 'SERIAL');
-
-        o = common.opt(s, 'squelch', form.Value, 'serial_pin', _('Serial pin'),
-          _('DCD, CTS, DSR or RI. Prefix with ! to invert.'));
-        [ 'CTS', 'DCD', 'DSR', 'RI', '!CTS', '!DCD', '!DSR', '!RI' ].forEach(function(p) {
-          o.value(p);
-        });
-        o.depends('sql_det', 'SERIAL');
-
-        // HIDRAW
-        o = common.hidDeviceOption(s, 'squelch', hw,
-          _('hidraw device of the radio interface. The one on the same USB device as the sound card is usually right.'));
-        o.depends('sql_det', 'HIDRAW');
-
-        o = common.opt(s, 'squelch', form.ListValue, 'hid_sql_pin', _('HID squelch pin'));
-        [ 'VOL_UP', 'VOL_DN', 'MUTE_PLAY', 'MUTE_REC' ].forEach(function(p) {
-          o.value(p);
-        });
-        o.depends('sql_det', 'HIDRAW');
-
-        // GPIOD
-        o = common.gpiochipOption(s, 'squelch', hw, 'sql_gpiod_chip', _('GPIO chip'));
-        o.depends('sql_det', 'GPIOD');
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_gpiod_line', _('GPIO line'),
-          _('Line number or name. Prefix with ! for active low.'));
-        o.depends('sql_det', 'GPIOD');
-
-        // GPIO (sysfs)
-        o = common.opt(s, 'squelch', form.Value, 'gpio_sql_pin', _('GPIO pin'),
-          _('E.g. <code>gpio4</code>. Prefix with ! to invert.'));
-        o.depends('sql_det', 'GPIO');
-
-        // EVDEV
-        o = common.opt(s, 'squelch', form.Value, 'evdev_devname', _('Input device'),
-          _('E.g. <code>/dev/input/by-id/...</code>. Use evtest to find it.'));
-        o.depends('sql_det', 'EVDEV');
-
-        o = common.opt(s, 'squelch', form.Value, 'evdev_open', _('Open event'),
-          _('type,code,value, e.g. <code>1,163,1</code>.'));
-        o.depends('sql_det', 'EVDEV');
-
-        o = common.opt(s, 'squelch', form.Value, 'evdev_close', _('Close event'),
-          _('type,code,value, e.g. <code>1,163,0</code>.'));
-        o.depends('sql_det', 'EVDEV');
-
-        // PTY
-        o = common.opt(s, 'squelch', form.Value, 'pty_path', _('PTY path'),
-          _('Path of the PTY symlink the external script uses.'));
-        o.placeholder = '/tmp/rx1_sql';
-        o.depends('sql_det', 'PTY');
-
-        // SIGLEV
-        o = common.opt(s, 'squelch', form.Value, 'sql_siglev_open_thresh', _('Signal level open threshold'));
-        o.datatype = 'float';
-        o.depends('sql_det', 'SIGLEV');
-
-        o = common.opt(s, 'squelch', form.Value, 'sql_siglev_close_thresh', _('Signal level close threshold'));
-        o.datatype = 'float';
-        o.depends('sql_det', 'SIGLEV');
-
-        // --- Signal level ---
-
-        o = common.opt(s, 'siglev', form.ListValue, 'siglev_det', _('Signal level detector'),
-          _('Only needed for voting or the SIGLEV squelch.'));
-        o.value('', _('Default (NOISE)'));
-        [ 'NONE', 'NOISE', 'TONE', 'AFSK', 'SIM', 'CONST' ].forEach(function(d) {
-          o.value(d);
-        });
-
-        o = common.opt(s, 'siglev', form.Value, 'siglev_slope', _('Slope'),
-          _('See "Calibrating the signal level detector" in svxlink.conf(5).'));
-        o.datatype = 'float';
-
-        o = common.opt(s, 'siglev', form.Value, 'siglev_offset', _('Offset'));
-        o.datatype = 'float';
-
-        // --- DTMF ---
-
-        o = common.opt(s, 'dtmf', form.ListValue, 'dtmf_dec_type', _('DTMF decoder'));
-        o.value('INTERNAL', _('Internal (software)'));
-        o.value('S54S', _('S54S hardware decoder'));
-        o.value('PTY', _('PTY (external script)'));
-        o.default = 'INTERNAL';
-
-        common.boolOption(s, 'dtmf', 'dtmf_muting', _('Mute DTMF'),
-          _('Mute the audio while DTMF digits are received.'));
-
-        o = common.opt(s, 'dtmf', form.Value, 'dtmf_hangtime', _('DTMF hang time'),
-          _('Milliseconds a digit is held after it disappears. Helps with weak signals.'));
-        o.datatype = 'uinteger';
-
-        o = common.serialOption(s, 'dtmf', hw, 'dtmf_serial', _('DTMF serial port'),
-          _('Serial port of the hardware DTMF decoder.'));
-        o.depends('dtmf_dec_type', 'S54S');
-
-        o = common.opt(s, 'dtmf', form.Value, 'dtmf_pty', _('DTMF PTY path'));
-        o.placeholder = '/tmp/rx1_dtmf';
-        o.depends('dtmf_dec_type', 'PTY');
-
-      }
+      enabled: true,
+      blocks: BLOCKS,
+      fields: FIELDS
     });
-
-    return common.render(m, false, top);
   }
 });

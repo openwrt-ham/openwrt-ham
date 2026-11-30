@@ -1,6 +1,5 @@
 'use strict';
 'require view';
-'require form';
 'require svxlink.common as common';
 
 var PTT_TYPES = [
@@ -13,147 +12,101 @@ var PTT_TYPES = [
   [ 'Dummy', _('Dummy') ]
 ];
 
+var BLOCKS = [
+  [ 'audio', _('Audio') ],
+  [ 'ptt', _('PTT') ],
+  [ 'ctcss', _('CTCSS') ],
+  [ 'dtmf', _('DTMF') ]
+];
+
+var FIELDS = [
+  // Audio
+  { block: 'audio', name: 'tx_id', title: _('TX id'),
+    description: _('A single character identifying this transmitter in state events.'),
+    validate: function(section_id, value) {
+      if (value != null && value.length > 1)
+        return _('Expecting a single character');
+      return true;
+    } },
+  { block: 'audio', name: 'audio_dev', kind: 'audiodev' },
+  { block: 'audio', name: 'audio_channel', title: _('Audio channel'),
+    description: _('SvxLink can use the left and right channel as two mono channels.'),
+    values: [ [ '0', _('0 (left)') ], [ '1', _('1 (right)') ] ], default: '0' },
+  { block: 'audio', name: 'limiter_thresh', title: _('Limiter threshold'), datatype: 'float',
+    description: _('dBFS.') },
+  { block: 'audio', name: 'master_gain', title: _('Master gain'), datatype: 'float',
+    description: _('dB applied to all transmitted audio, if the sound card gain is not enough.') },
+  { block: 'audio', name: 'preemphasis', title: _('Pre-emphasis'), kind: 'bool', svxDefault: false,
+    description: _('Enable when modulating the FM modulator directly, e.g. through a 9k6 input.') },
+
+  // PTT
+  { block: 'ptt', name: 'ptt_type', title: _('PTT type'),
+    values: PTT_TYPES, default: 'NONE', required: true },
+  { block: 'ptt', name: 'tx_delay', title: _('TX delay'), datatype: 'range(0,1000)',
+    description: _('Milliseconds (0-1000) between PTT on and audio start.') },
+  { block: 'ptt', name: 'ptt_hangtime', title: _('PTT hang time'), datatype: 'uinteger',
+    description: _('Milliseconds the PTT stays on after the transmitter is ordered off.') },
+  { block: 'ptt', name: 'timeout', title: _('TX timeout'), datatype: 'uinteger',
+    description: _('Seconds before the transmitter is forced off. Empty: no timeout.') },
+
+  { block: 'ptt', name: 'ptt_port', title: _('Serial port'), kind: 'serial',
+    depends: { ptt_type: 'SerialPin' } },
+  { block: 'ptt', name: 'ptt_pin', title: _('PTT pin'),
+    description: _('Serial: RTS, DTR or both, e.g. <code>DTRRTS</code>; prefix with ! to invert. ' +
+      'GPIO: e.g. <code>gpio3</code>.'),
+    suggest: [ 'RTS', 'DTR', 'DTRRTS', '!RTS', '!DTR', '!DTR!RTS' ],
+    depends: [ { ptt_type: 'SerialPin' }, { ptt_type: 'GPIO' } ] },
+  { block: 'ptt', name: 'serial_set_pins', title: _('Static serial pins'),
+    description: _('Pins to keep set (or cleared with !), e.g. <code>RTS!DTR</code>.'),
+    depends: { ptt_type: 'SerialPin' } },
+
+  { block: 'ptt', name: 'hid_device', kind: 'hiddev',
+    description: _('hidraw device of the radio interface. The one on the same USB device as the sound card is usually right.'),
+    depends: { ptt_type: 'Hidraw' } },
+  { block: 'ptt', name: 'hid_ptt_pin', title: _('HID PTT pin'),
+    description: _('GPIO1-GPIO4, prefix with ! to invert. Some cards lack GPIO3 and GPIO4.'),
+    suggest: [ 'GPIO1', 'GPIO2', 'GPIO3', 'GPIO4', '!GPIO1', '!GPIO2', '!GPIO3', '!GPIO4' ],
+    depends: { ptt_type: 'Hidraw' } },
+
+  { block: 'ptt', name: 'ptt_gpiod_chip', title: _('GPIO chip'), kind: 'gpiochip',
+    depends: { ptt_type: 'GPIOD' } },
+  { block: 'ptt', name: 'ptt_gpiod_line', title: _('GPIO line'),
+    description: _('Line number or name. Prefix with ! for active low.'),
+    depends: { ptt_type: 'GPIOD' } },
+
+  { block: 'ptt', name: 'ptt_pty', title: _('PTY path'),
+    description: _('Path of the PTY symlink the external script uses.'),
+    depends: { ptt_type: 'PTY' } },
+
+  // CTCSS
+  { block: 'ctcss', name: 'ctcss_fq', title: _('CTCSS frequency'), datatype: 'ufloat',
+    description: _('Hz. When it is sent is set with TX CTCSS on the logic.') },
+  { block: 'ctcss', name: 'ctcss_level', title: _('CTCSS level'), datatype: 'float',
+    description: _('dBFS. 0 is the highest level.') },
+
+  // DTMF
+  { block: 'dtmf', name: 'dtmf_tone_length', title: _('Tone length'), datatype: 'uinteger',
+    description: _('Milliseconds per transmitted DTMF digit. Default 100.') },
+  { block: 'dtmf', name: 'dtmf_tone_spacing', title: _('Tone spacing'), datatype: 'uinteger',
+    description: _('Milliseconds between transmitted DTMF digits.') },
+  { block: 'dtmf', name: 'dtmf_digit_pwr', title: _('Digit power'), datatype: 'float',
+    description: _('dB relative to a full scale sine wave. Default -15.') }
+];
+
 return view.extend({
   load: function() {
     return common.load();
   },
 
   render: function(data) {
-    var hw = data[1];
-    var m, o;
-
-    m = new form.Map(common.CONFIG);
-
-    var top = common.instances(m, 'tx', {
+    return common.page(data, {
+      type: 'tx',
       title: _('Transmitters'),
       description: _('Transmitters are referenced by the logics. Only the Local type is supported for now.'),
-      enabled: true,
       defaults: { type: 'Local' },
-      fields: function(s) {
-        s.tab('audio', _('Audio'));
-        s.tab('ptt', _('PTT'));
-        s.tab('ctcss', _('CTCSS'));
-        s.tab('dtmf', _('DTMF'));
-
-        // --- Audio ---
-
-        o = common.opt(s, 'audio', form.Value, 'tx_id', _('TX id'),
-          _('A single character identifying this transmitter in state events.'));
-        o.validate = function(section_id, value) {
-          if (value != null && value.length > 1)
-            return _('Expecting a single character');
-          return true;
-        };
-
-        common.audioDevOption(s, 'audio', hw);
-
-        o = common.opt(s, 'audio', form.ListValue, 'audio_channel', _('Audio channel'),
-          _('SvxLink can use the left and right channel as two mono channels.'));
-        o.value('0', _('0 (left)'));
-        o.value('1', _('1 (right)'));
-        o.default = '0';
-
-        o = common.opt(s, 'audio', form.Value, 'limiter_thresh', _('Limiter threshold'),
-          _('dBFS.'));
-        o.datatype = 'float';
-
-        o = common.opt(s, 'audio', form.Value, 'master_gain', _('Master gain'),
-          _('dB applied to all transmitted audio, if the sound card gain is not enough.'));
-        o.datatype = 'float';
-
-        common.boolOption(s, 'audio', 'preemphasis', _('Pre-emphasis'),
-          _('Enable when modulating the FM modulator directly, e.g. through a 9k6 input.'), false);
-
-        // --- PTT ---
-
-        o = s.taboption('ptt', form.ListValue, 'ptt_type', _('PTT type'));
-        PTT_TYPES.forEach(function(t) {
-          o.value(t[0], t[1]);
-        });
-        o.default = 'NONE';
-        o.rmempty = false;
-
-        o = common.opt(s, 'ptt', form.Value, 'tx_delay', _('TX delay'),
-          _('Milliseconds (0-1000) between PTT on and audio start.'));
-        o.datatype = 'range(0,1000)';
-
-        o = common.opt(s, 'ptt', form.Value, 'ptt_hangtime', _('PTT hang time'),
-          _('Milliseconds the PTT stays on after the transmitter is ordered off.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'ptt', form.Value, 'timeout', _('TX timeout'),
-          _('Seconds before the transmitter is forced off. Empty: no timeout.'));
-        o.datatype = 'uinteger';
-
-        // SerialPin
-        o = common.serialOption(s, 'ptt', hw, 'ptt_port', _('Serial port'));
-        o.depends('ptt_type', 'SerialPin');
-
-        o = common.opt(s, 'ptt', form.Value, 'ptt_pin', _('PTT pin'),
-          _('Serial: RTS, DTR or both, e.g. <code>DTRRTS</code>; prefix with ! to invert. ' +
-            'GPIO: e.g. <code>gpio3</code>.'));
-        [ 'RTS', 'DTR', 'DTRRTS', '!RTS', '!DTR', '!DTR!RTS' ].forEach(function(p) {
-          o.value(p);
-        });
-        o.depends('ptt_type', 'SerialPin');
-        o.depends('ptt_type', 'GPIO');
-
-        o = common.opt(s, 'ptt', form.Value, 'serial_set_pins', _('Static serial pins'),
-          _('Pins to keep set (or cleared with !), e.g. <code>RTS!DTR</code>.'));
-        o.depends('ptt_type', 'SerialPin');
-
-        // Hidraw
-        o = common.hidDeviceOption(s, 'ptt', hw,
-          _('hidraw device of the radio interface. The one on the same USB device as the sound card is usually right.'));
-        o.depends('ptt_type', 'Hidraw');
-
-        o = common.opt(s, 'ptt', form.Value, 'hid_ptt_pin', _('HID PTT pin'),
-          _('GPIO1-GPIO4, prefix with ! to invert. Some cards lack GPIO3 and GPIO4.'));
-        [ 'GPIO1', 'GPIO2', 'GPIO3', 'GPIO4', '!GPIO1', '!GPIO2', '!GPIO3', '!GPIO4' ].forEach(function(p) {
-          o.value(p);
-        });
-        o.depends('ptt_type', 'Hidraw');
-
-        // GPIOD
-        o = common.gpiochipOption(s, 'ptt', hw, 'ptt_gpiod_chip', _('GPIO chip'));
-        o.depends('ptt_type', 'GPIOD');
-
-        o = common.opt(s, 'ptt', form.Value, 'ptt_gpiod_line', _('GPIO line'),
-          _('Line number or name. Prefix with ! for active low.'));
-        o.depends('ptt_type', 'GPIOD');
-
-        // PTY
-        o = common.opt(s, 'ptt', form.Value, 'ptt_pty', _('PTY path'),
-          _('Path of the PTY symlink the external script uses.'));
-        o.depends('ptt_type', 'PTY');
-
-        // --- CTCSS ---
-
-        o = common.opt(s, 'ctcss', form.Value, 'ctcss_fq', _('CTCSS frequency'),
-          _('Hz. When it is sent is set with TX CTCSS on the logic.'));
-        o.datatype = 'ufloat';
-
-        o = common.opt(s, 'ctcss', form.Value, 'ctcss_level', _('CTCSS level'),
-          _('dBFS. 0 is the highest level.'));
-        o.datatype = 'float';
-
-        // --- DTMF ---
-
-        o = common.opt(s, 'dtmf', form.Value, 'dtmf_tone_length', _('Tone length'),
-          _('Milliseconds per transmitted DTMF digit. Default 100.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'dtmf', form.Value, 'dtmf_tone_spacing', _('Tone spacing'),
-          _('Milliseconds between transmitted DTMF digits.'));
-        o.datatype = 'uinteger';
-
-        o = common.opt(s, 'dtmf', form.Value, 'dtmf_digit_pwr', _('Digit power'),
-          _('dB relative to a full scale sine wave. Default -15.'));
-        o.datatype = 'float';
-
-      }
+      enabled: true,
+      blocks: BLOCKS,
+      fields: FIELDS
     });
-
-    return common.render(m, false, top);
   }
 });
