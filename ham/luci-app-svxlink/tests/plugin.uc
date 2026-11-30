@@ -13,14 +13,15 @@ function check(name, got, expected) {
   }
 }
 
-// Config as LuCI sends it: sections with '.type', options as strings/arrays
+// Config as LuCI sends it: sections with '.type' and '.index', options as
+// strings/arrays. The generator writes the sections in .index order.
 let config = {
-  general: { '.type': 'svxlink', enabled: '1', section: [ 'GLOBAL', 'SimplexLogic', 'Rx1' ] },
-  GLOBAL: { '.type': 'global', card_sample_rate: '48000' },
-  SimplexLogic: { '.type': 'logic', type: 'Simplex', callsign: 'LA1ABC', modules: [ 'ModuleHelp', 'ModuleParrot' ] },
-  Rx1: { '.type': 'rx', audio_dev: 'alsa:plughw:CARD=Device', note: 'say "hi"' },
-  ModuleHelp: { '.type': 'module', name: 'Help', id: '0' },
-  ModuleParrot: { '.type': 'module', name: 'Parrot', id: '1' }
+  general: { '.type': 'svxlink', '.index': 0, enabled: '1', mode: 'managed' },
+  GLOBAL: { '.type': 'global', '.index': 1, CARD_SAMPLE_RATE: '48000', LOGICS: [ 'SimplexLogic' ] },
+  SimplexLogic: { '.type': 'logic', '.index': 2, TYPE: 'Simplex', CALLSIGN: 'LA1ABC', MODULES: [ 'ModuleHelp', 'ModuleParrot' ] },
+  Rx1: { '.type': 'rx', '.index': 3, AUDIO_DEV: 'alsa:plughw:CARD=Device', NOTE: 'say "hi"' },
+  ModuleHelp: { '.type': 'module', '.index': 4, NAME: 'Help', ID: '0' },
+  ModuleParrot: { '.type': 'module', '.index': 5, NAME: 'Parrot', ID: '1' }
 };
 
 check('preview', plugin.preview.call({ args: { config } }), {
@@ -35,7 +36,7 @@ check('preview', plugin.preview.call({ args: { config } }), {
 });
 
 check('preview error', plugin.preview.call({ args: { config: { general: { '.type': 'svxlink' } } } }),
-  { error: 'general.section is empty' });
+  { error: 'there are no sections to write' });
 
 check('preview without config', plugin.preview.call({ args: {} }), { error: 'missing config' });
 

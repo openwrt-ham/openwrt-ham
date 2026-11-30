@@ -1,7 +1,6 @@
 'use strict';
 'require view';
 'require form';
-'require uci';
 'require svxlink.common as common';
 
 return view.extend({
@@ -37,24 +36,15 @@ return view.extend({
     o.value('managed', E('span', [
       E('strong', _('Managed')), E('br'),
       E('small', {}, _('Generate <code>/var/etc/svxlink/svxlink.conf</code> from the Global, ' +
-        'Logics, Receivers and Transmitters tabs.'))
+        'Logics, Modules, Receivers and Transmitters tabs.'))
     ]));
-    o.default = 'manual';
+    o.default = 'managed';
     o.rmempty = false;
 
     // --- Configuration file ---
 
     s = m.section(form.NamedSection, 'general', 'svxlink', _('Configuration file'));
     s.addremove = false;
-
-    o = s.option(form.DynamicList, 'section', _('Sections'),
-      _('The sections written to the generated configuration, in this order. ' +
-        'Drag to reorder. The Enabled checkboxes on the other tabs edit this list too.'));
-    uci.sections(common.CONFIG).forEach(function(sec) {
-      // Modules are always written, so they aren't in this list
-      if (sec['.type'] != 'svxlink' && sec['.type'] != 'module')
-        o.value(sec['.name'], '%s (%s)'.format(sec['.name'], sec['.type']));
-    });
 
     o = s.option(form.Value, 'spool_dir', _('Spool directory'),
       _('Persistent storage for voice mail and QSO recordings, e.g. on a USB disk. ' +

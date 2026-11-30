@@ -1,0 +1,30 @@
+config svxlink 'general'
+	option enabled '1'
+	option mode 'managed'
+
+config tx 'Tx1'
+	option TYPE 'Local'
+
+config rx 'Rx1'
+	option TYPE 'Local'
+
+config global 'GLOBAL'
+	option CARD_SAMPLE_RATE '48000'
+	list LOGICS 'SimplexLogic'
+	list LOGICS 'ReflectorLogic'
+
+config logic 'SimplexLogic'
+	option TYPE 'Simplex'
+	list MODULES 'ModuleHelp'
+	option MODULES_COMMENT 'a list is joined with commas'
+
+config logic 'ReflectorLogic'
+	option TYPE 'Reflector'
+
+config logic 'UnusedLogic'
+	option TYPE 'Simplex'
+	option MODULES 'ModuleNotStarted'
+
+config module 'ModuleHelp'
+	option NAME 'Help'
+	option ID '0'

@@ -1,0 +1,213 @@
+#!/usr/bin/ucode
+// Converts a svxlink configuration to the svxlink UCI config, see -h.
+
+'use strict';
+
+import { readfile, lsdir, stdout, stderr } from 'fs';
+import { parse } from 'svxlink.ini';
+
+// Options that are lists in UCI, so LuCI can edit them as lists
+const LISTS = { LOGICS: true, MODULES: true };
+
+// Section types by the value of their TYPE option, when no reference says
+const LOGIC_TYPES = { Simplex: true, Repeater: true, Reflector: true, Dummy: true };
+const RX_TYPES = { Voter: true, Ddr: true };
+const TX_TYPES = { Multi: true };
+
+function usage(fd) {
+  fd.write(`Usage: svxlink-import [-h] [<svxlink.conf>]
+
+Converts a svxlink configuration (default /etc/svxlink/svxlink.conf) to the
+svxlink UCI config, and writes it to stdout in UCI format:
+
+  svxlink-import | uci import
+
+The output starts with "package svxlink", so uci import knows the config.
+uci import replaces the whole svxlink UCI config. The files in CFG_DIR are
+imported too; CFG_DIR itself is not, since the generated svxlink.conf
+contains everything. Notes and warnings go to stderr.
+
+Each INI section becomes a UCI section of the type given by its role:
+global (GLOBAL), logic (in LOGICS, or a logic TYPE), rx and tx (referenced
+by RX, TX, RECEIVERS or TRANSMITTERS, or a receiver or transmitter TYPE),
+module (in CFG_DIR or a MODULES list), else section. Names UCI doesn't
+allow, like ModuleTrx:Band:2mFM, become ModuleTrx_Band_2mFM with an
+ini_section option.
+
+  -h  Show this help
+`);
+}
+
+function note(msg) {
+  stderr.write(`svxlink-import: ${msg}\n`);
+}
+
+function fail(msg) {
+  note(msg);
+  exit(1);
+}
+
+function dirname(path) {
+  let i = rindex(path, '/');
+  return i < 0 ? '.' : (i == 0 ? '/' : substr(path, 0, i));
+}
+
+function list_value(value) {
+  return filter(map(split(value ?? '', ','), (v) => trim(v)), (v) => v != '');
+}
+
+// UCI value quoting: single quotes, a ' becomes '\''
+function quote(value) {
+  return "'" + replace(value, /'/g, "'\\''") + "'";
+}
+
+let file = '/etc/svxlink/svxlink.conf';
+
+for (let arg in ARGV) {
+  if (arg == '-h') {
+    usage(stdout);
+    exit(0);
+  }
+  else if (substr(arg, 0, 1) == '-') {
+    usage(stderr);
+    exit(1);
+  }
+  else {
+    file = arg;
+  }
+}
+
+// --- Read: the file and CFG_DIR, merged like svxlink does ------------------
+
+let order = [];      // INI section names, in order of first appearance
+let sections = {};   // name -> { options: { KEY: value }, keys: [ KEY, ... ], from_cfg_dir }
+
+function read(path, from_cfg_dir) {
+  let text = readfile(path);
+  if (text == null)
+    fail(`${path}: unable to read`);
+
+  let parsed;
+  try {
+    parsed = parse(text);
+  }
+  catch (e) {
+    fail(`${path}: ${e.message}`);
+  }
+
+  for (let s in parsed) {
+    let section = sections[s.name];
+
+    if (section == null) {
+      section = sections[s.name] = { options: {}, keys: [], from_cfg_dir };
+      push(order, s.name);
+    }
+
+    for (let kv in s.options) {
+      if (!exists(section.options, kv[0]))
+        push(section.keys, kv[0]);
+      section.options[kv[0]] = kv[1];
+    }
+  }
+}
+
+read(file, false);
+
+let global = sections.GLOBAL;
+let cfg_dir = global?.options.CFG_DIR;
+
+if (cfg_dir != null) {
+  if (substr(cfg_dir, 0, 1) != '/')
+    cfg_dir = `${dirname(file)}/${cfg_dir}`;
+
+  let files = lsdir(cfg_dir);
+  if (files == null)
+    fail(`CFG_DIR ${cfg_dir}: no such directory`);
+
+  for (let f in sort(filter(files, (f) => match(f, /\.conf$/) && substr(f, 0, 1) != '.')))
+    read(`${cfg_dir}/${f}`, true);
+
+  note(`imported the files in CFG_DIR ${cfg_dir}`);
+  delete global.options.CFG_DIR;
+  global.keys = filter(global.keys, (k) => k != 'CFG_DIR');
+}
+
+// --- Types by role ---------------------------------------------------------
+
+let refs = { logic: {}, rx: {}, tx: {}, module: {} };
+
+for (let l in list_value(global?.options.LOGICS))
+  refs.logic[l] = true;
+
+for (let name in order) {
+  let o = sections[name].options;
+
+  for (let v in list_value(o.RX)) refs.rx[v] = true;
+  for (let v in list_value(o.RECEIVERS)) refs.rx[v] = true;
+  for (let v in list_value(o.TX)) refs.tx[v] = true;
+  for (let v in list_value(o.TRANSMITTERS)) refs.tx[v] = true;
+  for (let v in list_value(o.MODULES)) refs.module[v] = true;
+}
+
+function section_type(name) {
+  let s = sections[name];
+  let t = s.options.TYPE;
+
+  if (name == 'GLOBAL') return 'global';
+  if (s.from_cfg_dir || refs.module[name]) return 'module';
+  if (refs.logic[name] || LOGIC_TYPES[t]) return 'logic';
+  if (refs.rx[name] || RX_TYPES[t]) return 'rx';
+  if (refs.tx[name] || TX_TYPES[t]) return 'tx';
+  return 'section';
+}
+
+// --- Write UCI ---------------------------------------------------------------
+
+let used = { general: true };
+let out = [
+  "package svxlink",
+  "",
+  "config svxlink 'general'",
+  "\toption enabled '0'",
+  "\toption mode 'managed'"
+];
+
+for (let name in order) {
+  let s = sections[name];
+
+  // A UCI-safe, unused section name
+  let uci_name = replace(name, /[^A-Za-z0-9_]/g, '_');
+  let base = uci_name;
+  for (let i = 2; used[uci_name]; i++)
+    uci_name = `${base}_${i}`;
+  used[uci_name] = true;
+
+  push(out, '', `config ${section_type(name)} ${quote(uci_name)}`);
+
+  if (uci_name != name)
+    push(out, `\toption ini_section ${quote(name)}`);
+
+  for (let key in s.keys) {
+    let value = s.options[key];
+
+    if (!match(key, /^[A-Za-z0-9_]+$/)) {
+      note(`[${name}] ${key}: not a valid UCI option name, skipped`);
+      continue;
+    }
+    if (value == '') {
+      note(`[${name}] ${key}: empty value, skipped (UCI doesn't keep empty values)`);
+      continue;
+    }
+
+    if (LISTS[key]) {
+      for (let v in list_value(value))
+        push(out, `\tlist ${key} ${quote(v)}`);
+    }
+    else {
+      push(out, `\toption ${key} ${quote(value)}`);
+    }
+  }
+}
+
+note(`${length(order)} sections from ${file}`);
+stdout.write(join('\n', out) + '\n');

@@ -24,7 +24,8 @@ endef
 define Package/svxlink-uci/description
   OpenWrt integration for SvxLink: a procd init script, /etc/config/svxlink,
   a generator that writes svxlink.conf from UCI, hotplug support for the HID
-  part of USB radio interfaces, and the tools svxlink-sysinfo and
+  part of USB radio interfaces, and the tools svxlink-sysinfo,
+  svxlink-import (converts a svxlink.conf to the UCI config) and
   svxlink-install-sounds.
 endef
 

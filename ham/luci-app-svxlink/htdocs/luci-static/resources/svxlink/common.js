@@ -60,7 +60,8 @@ function currentConfig() {
 
   uci.sections(CONFIG).forEach(function(s) {
     var name = s['.name'];
-    var section = { '.type': s['.type'] };
+    // .index: the generator writes the sections in UCI order
+    var section = { '.type': s['.type'], '.index': s['.index'] };
 
     Object.keys(s).forEach(function(opt) {
       if (opt.charAt(0) == '.')
@@ -77,29 +78,86 @@ function currentConfig() {
   return config;
 }
 
-// general.section: the sections the generator writes, in order
-function enabledSections() {
-  return L.toArray(uci.get(CONFIG, 'general', 'section'));
+// The INI section name of a UCI section
+function iniName(section_id) {
+  return uci.get(CONFIG, section_id, 'ini_section') || section_id;
 }
 
-function setEnabled(section_id, enabled) {
-  var list = enabledSections();
-  var idx = list.indexOf(section_id);
+// A svxlink list option (LOGICS, MODULES): a UCI list, or a comma separated
+// option
+function getList(section_id, option) {
+  var value = uci.get(CONFIG, section_id, option);
 
-  if (enabled && idx < 0)
-    list.push(section_id);
-  else if (!enabled && idx >= 0)
+  if (value == null)
+    return [];
+  if (Array.isArray(value))
+    return value.slice();
+  return String(value).split(',').map(function(v) { return v.trim(); })
+    .filter(function(v) { return v != ''; });
+}
+
+function setList(section_id, option, list) {
+  if (list.length)
+    uci.set(CONFIG, section_id, option, list);
+  else
+    uci.unset(CONFIG, section_id, option);
+}
+
+// Add or remove <value> in a list option
+function setInList(section_id, option, value, present) {
+  var list = getList(section_id, option);
+  var idx = list.indexOf(value);
+
+  if (present && idx < 0)
+    list.push(value);
+  else if (!present && idx >= 0)
     list.splice(idx, 1);
   else
     return;
 
-  if (uci.get(CONFIG, 'general') == null)
-    uci.add(CONFIG, 'svxlink', 'general');
+  setList(section_id, option, list);
+}
 
-  if (list.length)
-    uci.set(CONFIG, 'general', 'section', list);
-  else
-    uci.unset(CONFIG, 'general', 'section');
+// A logic is enabled when GLOBAL.LOGICS lists it, like in svxlink.conf
+function isEnabled(section_id) {
+  return getList('GLOBAL', 'LOGICS').indexOf(iniName(section_id)) >= 0;
+}
+
+function setEnabled(section_id, enabled) {
+  if (uci.get(CONFIG, 'GLOBAL') == null)
+    uci.add(CONFIG, 'global', 'GLOBAL');
+
+  setInList('GLOBAL', 'LOGICS', iniName(section_id), enabled);
+}
+
+// Remove all references to a section that is deleted: GLOBAL.LOGICS and
+// the logics' MODULES
+// A drop-down can only show values among its choices; any other value would
+// show as the first choice and be replaced on save. Add the current value
+// as a choice, so it's shown and kept.
+function keepCurrentValue(o) {
+  var load = o.load;
+
+  o.load = function(section_id) {
+    var result = load.apply(this, arguments);
+    var value = uci.get(CONFIG, section_id, this.option);
+
+    if (value != null && this.keylist.indexOf(value) < 0)
+      this.value(value);
+
+    return result;
+  };
+}
+
+function removeReferences(section_id) {
+  var name = iniName(section_id);
+
+  if (uci.get(CONFIG, 'GLOBAL') != null)
+    setInList('GLOBAL', 'LOGICS', name, false);
+
+  uci.sections(CONFIG, 'logic').forEach(function(s) {
+    setInList(s['.name'], 'MODULES', name, false);
+  });
 }
 
 // Normalize the reply of luci.svxlink sysinfo (svxlink-sysinfo -j). Missing
@@ -181,9 +239,9 @@ return baseclass.extend({
   //   defaults      Options set on new instances, e.g. { type: 'Local' }. A
   //                 default "type" is shown read-only in "Ini Section"; it
   //                 decides which form is shown.
-  //   enabled       Show Enabled (membership in general.section)
-  //   typeOption    The option that holds an instance's type, default 'type'.
-  //                 Modules use 'name' (svxlink's NAME).
+  //   enabled       Show Enabled (logics: listed in GLOBAL.LOGICS)
+  //   typeOption    The option that holds an instance's type, default 'TYPE'.
+  //                 Modules use 'NAME'.
   //   types         Instance types to choose from when adding:
   //                 [ [ value, label, defaults ], ... ]. Without it, the only
   //                 type is defaults.type. '' is a type without a value.
@@ -199,7 +257,7 @@ return baseclass.extend({
     var self = this;
     var hw = data[1];
     var m = new form.Map(CONFIG);
-    var typeOption = p.typeOption || 'type';
+    var typeOption = p.typeOption || 'TYPE';
 
     // The fields for an instance of the given type
     var fieldsFor = function(sid, ini) {
@@ -259,7 +317,7 @@ return baseclass.extend({
   //                 or [ [ value, label ], ... ]
   //   choices       Function returning [ [ value, label ], ... ], evaluated
   //                 when the form loads (e.g. the module sections)
-  //   default, required, placeholder
+  //   placeholder
   //   depends       { option: value, ... } (all), or an array of those (any)
   //   kind          'bool' (+ svxDefault: true/false if verified), 'textarea',
   //                 'password', 'dynlist', 'ref' (+ ref: section type),
@@ -309,6 +367,11 @@ return baseclass.extend({
       o = this.opt(s, block, f.values ? form.ListValue : form.Value, f.name, f.title, f.description);
     }
 
+    // A drop-down shows a missing option as "Not set", and choosing it
+    // removes the option. Without it, LuCI would write the first choice.
+    if (f.values && !f.values.some(function(v) { return v[0] == ''; }))
+      o.value('', _('Not set'));
+
     (f.values || []).forEach(function(v) {
       o.value(v[0], v[1]);
     });
@@ -334,12 +397,8 @@ return baseclass.extend({
 
     if (f.datatype)
       o.datatype = f.datatype;
-    if (f.default != null)
-      o.default = f.default;
     if (f.placeholder != null && f.kind != 'language')
       o.placeholder = f.placeholder;
-    if (f.required)
-      o.rmempty = false;
     if (f.validate)
       o.validate = f.validate;
     if (f.write)
@@ -351,6 +410,9 @@ return baseclass.extend({
     });
 
     o.retain = true;
+
+    if (o instanceof form.ListValue)
+      keepCurrentValue(o);
 
     return o;
   },
@@ -424,7 +486,7 @@ return baseclass.extend({
       var s = self.buildSection(m, InstanceSection, sid, type, opts, true);
 
       s.tabtitle = function() {
-        return (opts.enabled && enabledSections().indexOf(sid) < 0)
+        return (opts.enabled && !isEnabled(sid))
           ? _('%s (disabled)').format(sid) : sid;
       };
     });
@@ -516,9 +578,9 @@ return baseclass.extend({
           'class': 'btn cbi-button-negative important',
           'click': ui.createHandlerFn(this, function() {
             return m.save(null, true).then(function() {
-              // Also remove it from general.section, so the generator never
-              // refers to a missing section
-              setEnabled(sid, false);
+              // Also remove it from GLOBAL.LOGICS and the logics' MODULES,
+              // so nothing refers to a missing section
+              removeReferences(sid);
               uci.remove(CONFIG, sid);
               return uci.save();
             }).then(function() {
@@ -531,15 +593,14 @@ return baseclass.extend({
     ]);
   },
 
-  // "Enabled" checkbox backed by general.section instead of an option
+  // "Enabled" checkbox of a logic: listed in GLOBAL.LOGICS
   enabledOption: function(s, tab) {
     var o = s.taboption(tab, form.Flag, '_enabled', _('Enabled'),
-      _('Write this section to the generated configuration. ' +
-        'The order is set on the SvxLink tab.'));
+      _('Start this logic: it is listed in LOGICS in the GLOBAL section.'));
 
     o.rmempty = false;
     o.cfgvalue = function(section_id) {
-      return enabledSections().indexOf(section_id) >= 0 ? '1' : '0';
+      return isEnabled(section_id) ? '1' : '0';
     };
     o.write = function(section_id, value) {
       setEnabled(section_id, value == '1');
@@ -555,10 +616,10 @@ return baseclass.extend({
   sectionRefOption: function(s, tab, name, title, type, description) {
     var o = s.taboption(tab, form.ListValue, name, title, description);
 
-    o.rmempty = false;
     o.load = function(section_id) {
       this.keylist = [];
       this.vallist = [];
+      this.value('', _('Not set'));
       uci.sections(CONFIG, type).forEach(L.bind(function(sec) {
         this.value(sec['.name']);
       }, this));
@@ -617,11 +678,10 @@ return baseclass.extend({
 
   // Audio device: ALSA cards by name, which is stable across reboots
   audioDevOption: function(s, tab, hw) {
-    var o = s.taboption(tab, form.Value, 'audio_dev', _('Audio device'),
+    var o = s.taboption(tab, form.Value, 'AUDIO_DEV', _('Audio device'),
       _('ALSA device. <code>alsa:plughw:CARD=&lt;name&gt;</code> keeps working when the card ' +
         'numbers change. Any other svxlink audio device can be typed in.'));
 
-    o.rmempty = false;
     hw.cards.forEach(function(card) {
       o.value('alsa:plughw:CARD=' + card.id,
         '%s (%s, card %s)'.format(card.id, card.description, card.number));
@@ -631,7 +691,7 @@ return baseclass.extend({
   },
 
   hidDeviceOption: function(s, tab, hw, description) {
-    var o = this.opt(s, tab, form.Value, 'hid_device', _('HID device'), description);
+    var o = this.opt(s, tab, form.Value, 'HID_DEVICE', _('HID device'), description);
 
     hw.hidraw.forEach(function(h) {
       o.value(h.device, h.card

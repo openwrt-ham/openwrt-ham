@@ -10,17 +10,15 @@
 // Options are written in the order of the object's keys.
 //
 // Rules:
-// - The sections listed in general.section are written, in list order.
-// - Then all sections of type "module", in UCI order. svxlink only loads the
-//   modules a logic lists in MODULES.
+// - All sections are written, in UCI order, except our own "general"
+//   section (type svxlink).
 // - Each UCI section becomes an INI section with the same name, or the name
 //   in its "ini_section" option (for names UCI doesn't allow, like
 //   ModuleTrx:Band:2mFM). ini_section itself isn't written.
-// - Option names are uppercased to form the keys; lists are joined with ",".
-// - If GLOBAL has no "logics" option, LOGICS is set to the listed sections of
-//   type "logic", in list order.
-// - If GLOBAL has no "cfg_dir", every module a logic lists must have a
-//   module section.
+// - Options are written as keys with the same name (svxlink's upper case);
+//   lists are joined with ",".
+// - Every module a logic in GLOBAL.LOGICS lists in MODULES must have a
+//   section.
 //
 // Errors are thrown with die().
 
@@ -50,13 +48,6 @@ function encode(value) {
   return encode_value(type(value) == 'array' ? join(',', value) : `${value}`);
 }
 
-function to_list(value) {
-  if (value == null)
-    return [];
-  return type(value) == 'array' ? value : [ value ];
-}
-
-// Load the config with a uci cursor
 export function load(cur) {
   let cfg = cur.get_all(CONFIG);
 
@@ -70,6 +61,15 @@ export function load(cur) {
 // ini_section. That allows names UCI doesn't, like ModuleTrx:Band:2mFM.
 function ini_name(name, section) {
   return section.ini_section ?? name;
+}
+
+// A list value: a UCI list, or a comma separated option
+function list_value(value) {
+  if (value == null)
+    return [];
+  if (type(value) == 'array')
+    return value;
+  return filter(map(split(value, ','), (v) => trim(v)), (v) => v != '');
 }
 
 function render_section(name, section) {
@@ -86,57 +86,32 @@ function render_section(name, section) {
 
 // Generate the files. Returns { <file name>: <content> }.
 export function generate(cfg) {
-  let sections = to_list(cfg.general?.section);
-
-  if (!length(sections))
-    die('general.section is empty');
-
-  let logics = map(filter(sections, (s) => cfg[s]?.['.type'] == 'logic'),
-    (s) => ini_name(s, cfg[s]));
   let lines = [ '# Generated from /etc/config/svxlink. Do not edit.' ];
-  let written = {};
+  let names = filter(keys(cfg), (n) => cfg[n]['.type'] != 'svxlink');
 
-  for (let name in sections) {
-    let section = cfg[name];
+  // UCI order
+  names = sort(names, (a, b) => (cfg[a]['.index'] ?? 0) - (cfg[b]['.index'] ?? 0));
 
-    if (section == null)
-      die(`general.section: no such section '${name}'`);
-    if (section['.type'] == 'svxlink')
-      die(`general.section: '${name}' can't be written`);
+  if (!length(names))
+    die('there are no sections to write');
 
-    push(lines, ...render_section(name, section));
-    written[name] = true;
-
-    if (name == 'GLOBAL' && section.logics == null && length(logics))
-      push(lines, `LOGICS=${encode(logics)}`);
-  }
-
-  // All module sections. svxlink only loads the modules a logic lists in
-  // MODULES, so the others are inert.
   let modules = {};
 
-  for (let name, section in cfg) {
-    if (section['.type'] != 'module')
-      continue;
-
-    modules[ini_name(name, section)] = true;
-
-    if (!written[name]) {
-      push(lines, ...render_section(name, section));
-      written[name] = true;
-    }
+  for (let name in names) {
+    push(lines, ...render_section(name, cfg[name]));
+    if (cfg[name]['.type'] == 'module')
+      modules[ini_name(name, cfg[name])] = true;
   }
 
-  // Without CFG_DIR, modules can only come from this file
-  if (cfg.GLOBAL?.cfg_dir == null) {
-    for (let name in sections) {
-      if (cfg[name]['.type'] != 'logic')
-        continue;
+  // Every module a started logic loads must have a section
+  let by_ini = {};
+  for (let name in names)
+    by_ini[ini_name(name, cfg[name])] = cfg[name];
 
-      for (let m in to_list(cfg[name].modules))
-        if (!modules[m])
-          die(`logic ${name}: module '${m}' has no 'config module' section`);
-    }
+  for (let logic in list_value(cfg.GLOBAL?.LOGICS)) {
+    for (let m in list_value(by_ini[logic]?.MODULES))
+      if (!modules[m])
+        die(`logic ${logic}: module '${m}' has no 'config module' section`);
   }
 
   return { 'svxlink.conf': join('\n', lines) + '\n' };

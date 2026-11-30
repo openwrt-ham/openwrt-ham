@@ -1,9 +1,0 @@
-config svxlink 'general'
-	list section 'GLOBAL'
-	list section 'SimplexLogic'
-
-config global 'GLOBAL'
-	option cfg_dir '/etc/svxlink/svxlink.d'
-
-config logic 'SimplexLogic'
-	list modules 'ModuleHelp'

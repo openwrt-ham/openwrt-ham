@@ -13,14 +13,13 @@ function usage(fd) {
 
 Writes svxlink.conf to stdout, generated from /etc/config/svxlink:
 
-- The sections listed in general.section are written, in list order.
-- Then all sections of type "module" (svxlink only loads the modules a
-  logic lists in MODULES). A section can set "ini_section" to use another
-  INI section name, e.g. ModuleTrx:Band:2mFM.
-- Each UCI section becomes an INI section with the same name.
-- Option names are uppercased to form the keys; lists are joined with ",".
-- If GLOBAL has no "logics" option, LOGICS is set to the listed sections
-  of type "logic", in list order.
+- All sections are written in UCI order, except the "general" section.
+- Each UCI section becomes an INI section with the same name. A section can
+  set "ini_section" to use another INI section name, e.g.
+  ModuleTrx:Band:2mFM.
+- Options are written as keys with the same name; lists are joined with ",".
+- Every module a logic in GLOBAL.LOGICS lists in MODULES must have a
+  section.
 
   -h  Show this help
 `);

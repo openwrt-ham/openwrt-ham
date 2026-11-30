@@ -1,0 +1,9 @@
+#!/bin/sh
+# First install: create /etc/config/svxlink from svxlink's own configuration.
+# An existing config is left alone.
+[ -s /etc/config/svxlink ] && exit 0
+
+tmp=/tmp/svxlink-import.uci
+/usr/sbin/svxlink-import > "$tmp" 2> /dev/null && uci import svxlink < "$tmp"
+rm -f "$tmp"
+exit 0

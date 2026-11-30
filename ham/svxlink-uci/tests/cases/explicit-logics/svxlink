@@ -1,9 +1,0 @@
-config svxlink 'general'
-	list section 'GLOBAL'
-	list section 'SimplexLogic'
-
-config global 'GLOBAL'
-	list logics 'OtherLogic'
-
-config logic 'SimplexLogic'
-	option type 'Simplex'
