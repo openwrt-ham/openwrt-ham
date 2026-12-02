@@ -25,6 +25,9 @@ var BLOCKS = [
 var FIELDS = [
   // Audio
   { block: 'audio', name: 'AUDIO_DEV', kind: 'audiodev' },
+  { block: 'audio', name: 'AUDIO_DEV_KEEP_OPEN', title: _('Keep audio device open'), kind: 'bool', svxDefault: false,
+    description: _('Keep the audio device open all the time, instead of opening it only when needed. ' +
+      'Helps with some sound hardware.') },
   { block: 'audio', name: 'AUDIO_CHANNEL', title: _('Audio channel'),
     description: _('SvxLink can use the left and right channel as two mono channels.'),
     values: [ [ '0', _('0 (left)') ], [ '1', _('1 (right)') ] ] },
