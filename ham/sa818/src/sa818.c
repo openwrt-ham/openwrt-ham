@@ -6,8 +6,11 @@
  * back on firmware that supports AT+DMOREADGROUP; volume, filter and tail tone
  * settings are write-only.
  *
- * Error handling: functions print their own error message (to stderr) and
- * return -1; main() turns any failure into exit status 1.
+ * Error handling: functions return 0 on success. On failure they return a
+ * positive errno value when the caller needs to know the reason (e.g.
+ * ETIMEDOUT or ENOTSUP from the module transactions), otherwise -1. Errors are
+ * printed (to stderr) where they are detected; main() turns any failure into
+ * EXIT_FAILURE.
  */
 
 #define _DEFAULT_SOURCE
@@ -244,28 +247,33 @@ static int parse_fixed(const char *s, int int_max, int frac_max, long *out)
   return 0;
 }
 
-static int parse_on_off(const char *s)
+static int parse_on_off(const char *s, int *out)
 {
   if (strcasecmp(s, "on") == 0 || strcmp(s, "1") == 0)
   {
-    return 1;
+    *out = 1;
+    return 0;
   }
   if (strcasecmp(s, "off") == 0 || strcmp(s, "0") == 0)
   {
+    *out = 0;
     return 0;
   }
   return -1;
 }
 
-static int parse_bandwidth(const char *s)
+/* 0 = 12.5 kHz, 1 = 25 kHz */
+static int parse_bandwidth(const char *s, int *out)
 {
   if (strcmp(s, "12.5") == 0 || strcasecmp(s, "narrow") == 0)
   {
+    *out = 0;
     return 0;
   }
   if (strcmp(s, "25") == 0 || strcasecmp(s, "wide") == 0)
   {
-    return 1;
+    *out = 1;
+    return 0;
   }
   return -1;
 }
@@ -439,12 +447,12 @@ static int parse_group_response(const char *text, struct group *g)
     trim(fields[i]);
   }
 
-  if (parse_int(fields[KEY_BANDWIDTH], 0, 1, &g->bandwidth) < 0
-    || parse_freq(fields[KEY_TX], &g->tx) < 0
-    || parse_freq(fields[KEY_RX], &g->rx) < 0
-    || parse_tone(fields[KEY_TX_TONE], g->tx_tone) < 0
-    || parse_int(fields[KEY_SQUELCH], 0, 8, &g->squelch) < 0
-    || parse_tone(fields[KEY_RX_TONE], g->rx_tone) < 0)
+  if (parse_int(fields[KEY_BANDWIDTH], 0, 1, &g->bandwidth)
+    || parse_freq(fields[KEY_TX], &g->tx)
+    || parse_freq(fields[KEY_RX], &g->rx)
+    || parse_tone(fields[KEY_TX_TONE], g->tx_tone)
+    || parse_int(fields[KEY_SQUELCH], 0, 8, &g->squelch)
+    || parse_tone(fields[KEY_RX_TONE], g->rx_tone))
   {
     return -1;
   }
@@ -466,8 +474,7 @@ static int baud_to_speed(long rate, speed_t *speed)
   return -1;
 }
 
-/* Returns the file descriptor, or -1. */
-static int open_port(const char *device, speed_t speed)
+static int open_port(const char *device, speed_t speed, int *out)
 {
   struct termios tio;
   int fd;
@@ -511,7 +518,8 @@ static int open_port(const char *device, speed_t speed)
     goto fail;
   }
 
-  return fd;
+  *out = fd;
+  return 0;
 
 fail:
   error("%s: %s", device, strerror(errno));
@@ -529,8 +537,8 @@ static long now_ms(void)
 }
 
 /*
- * Read one non-empty line, without the line ending. Returns 0 on success and
- * -1 with errno set on timeout (ETIMEDOUT) or error. Doesn't print anything.
+ * Read one non-empty line, without the line ending. Returns 0 on success,
+ * ETIMEDOUT on timeout or another errno value on error. Doesn't print anything.
  */
 static int read_line(int fd, char *buf, size_t size, long deadline)
 {
@@ -546,8 +554,7 @@ static int read_line(int fd, char *buf, size_t size, long deadline)
 
     if (left <= 0)
     {
-      errno = ETIMEDOUT;
-      return -1;
+      return ETIMEDOUT;
     }
 
     r = poll(&pfd, 1, (int) left);
@@ -557,17 +564,15 @@ static int read_line(int fd, char *buf, size_t size, long deadline)
       {
         continue;
       }
-      return -1;
+      return errno;
     }
     if (r == 0)
     {
-      errno = ETIMEDOUT;
-      return -1;
+      return ETIMEDOUT;
     }
     if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
     {
-      errno = EIO;
-      return -1;
+      return EIO;
     }
 
     n = read(fd, &c, 1);
@@ -577,13 +582,12 @@ static int read_line(int fd, char *buf, size_t size, long deadline)
       {
         continue;
       }
-      return -1;
+      return errno;
     }
     if (n == 0)
     {
       /* readable but no data: the device is gone */
-      errno = EIO;
-      return -1;
+      return EIO;
     }
 
     if (c == '\r' || c == '\n')
@@ -614,7 +618,7 @@ static int write_all(int fd, const char *buf, size_t len)
       {
         continue;
       }
-      return -1;
+      return errno;
     }
     buf += n;
     len -= (size_t) n;
@@ -624,32 +628,40 @@ static int write_all(int fd, const char *buf, size_t len)
 
 /*
  * Send a command and wait for a response line starting with expect (any line
- * if expect is NULL). Other lines are skipped. Returns 0 on success and -1
- * with errno set on timeout (ETIMEDOUT) or error. Doesn't print errors.
+ * if expect is NULL). Other lines are skipped. Returns 0 on success,
+ * ETIMEDOUT if the module doesn't answer, ENOTSUP if it answers +DMOERROR (it
+ * does that for commands it doesn't know), or another errno value on errors.
+ * Doesn't print errors.
  */
 static int transact(int fd, const char *cmd, const char *expect, char *resp, size_t size)
 {
   long deadline;
+  int ret;
 
   if (verbose)
   {
     fprintf(stderr, "> %s\n", cmd);
   }
 
-  if (tcflush(fd, TCIFLUSH) < 0
-    || write_all(fd, cmd, strlen(cmd)) < 0
-    || write_all(fd, "\r\n", 2) < 0
-    || tcdrain(fd) < 0)
+  if (tcflush(fd, TCIFLUSH) < 0)
   {
-    return -1;
+    return errno;
+  }
+  if ((ret = write_all(fd, cmd, strlen(cmd))) || (ret = write_all(fd, "\r\n", 2)))
+  {
+    return ret;
+  }
+  if (tcdrain(fd) < 0)
+  {
+    return errno;
   }
 
   deadline = now_ms() + timeout_ms;
   for (;;)
   {
-    if (read_line(fd, resp, size, deadline) < 0)
+    if ((ret = read_line(fd, resp, size, deadline)))
     {
-      return -1;
+      return ret;
     }
     if (verbose)
     {
@@ -659,27 +671,40 @@ static int transact(int fd, const char *cmd, const char *expect, char *resp, siz
     {
       return 0;
     }
+    if (strcmp(resp, "+DMOERROR") == 0)
+    {
+      return ENOTSUP;
+    }
   }
 }
 
-static int transact_error(const char *cmd)
+/* Print an error from transact(). Returns -1. */
+static int transact_error(const char *cmd, int err)
 {
-  if (errno == ETIMEDOUT)
+  if (err == ETIMEDOUT)
   {
     return error("%s: no response from the module", cmd);
   }
-  return error("%s: %s", cmd, strerror(errno));
+  if (err == ENOTSUP)
+  {
+    return error("%s: the module doesn't know this command (+DMOERROR)", cmd);
+  }
+  return error("%s: %s", cmd, strerror(err));
 }
 
-/* Like transact(), but prints errors. Returns the text after expect, or NULL. */
-static const char *query(int fd, const char *cmd, const char *expect, char *resp, size_t size)
+/*
+ * Like transact(), but prints errors and returns -1 on failure. On success,
+ * *value points to the text after expect in resp.
+ */
+static int query(int fd, const char *cmd, const char *expect, char *resp, size_t size,
+  const char **value)
 {
   const char *p;
+  int ret;
 
-  if (transact(fd, cmd, expect, resp, size) < 0)
+  if ((ret = transact(fd, cmd, expect, resp, size)))
   {
-    transact_error(cmd);
-    return NULL;
+    return transact_error(cmd, ret);
   }
 
   p = resp + strlen(expect);
@@ -687,16 +712,17 @@ static const char *query(int fd, const char *cmd, const char *expect, char *resp
   {
     p++;
   }
-  return p;
+  *value = p;
+  return 0;
 }
 
 /* Send a setting command whose response is "<expect>0" on success. */
 static int set_command(int fd, const char *cmd, const char *expect)
 {
   char resp[LINE_MAX_LEN];
-  const char *result = query(fd, cmd, expect, resp, sizeof(resp));
+  const char *result;
 
-  if (result == NULL)
+  if (query(fd, cmd, expect, resp, sizeof(resp), &result))
   {
     return -1;
   }
@@ -715,23 +741,25 @@ static int module_connect(int fd)
 }
 
 /*
- * Returns 0 on success, 1 if the module doesn't answer AT+DMOREADGROUP
- * (older firmware), and -1 on other errors (printed).
+ * Returns 0 on success, ENOTSUP if the module doesn't support AT+DMOREADGROUP
+ * (older firmware; it answers +DMOERROR or nothing; not printed), and -1 on
+ * other errors (printed).
  */
 static int read_group(int fd, struct group *g)
 {
   static const char cmd[] = "AT+DMOREADGROUP", expect[] = "+DMOREADGROUP:";
   char resp[LINE_MAX_LEN];
+  int ret;
 
-  if (transact(fd, cmd, expect, resp, sizeof(resp)) < 0)
+  if ((ret = transact(fd, cmd, expect, resp, sizeof(resp))))
   {
-    if (errno == ETIMEDOUT)
+    if (ret == ETIMEDOUT || ret == ENOTSUP)
     {
-      return 1;
+      return ENOTSUP;
     }
-    return transact_error(cmd);
+    return transact_error(cmd, ret);
   }
-  if (parse_group_response(resp + strlen(expect), g) < 0)
+  if (parse_group_response(resp + strlen(expect), g))
   {
     return error("%s: can't parse the response: %s", cmd, resp);
   }
@@ -805,7 +833,7 @@ static int parse_set(int argc, char **argv, struct request *r)
 
     if (key_is(arg, len, "bandwidth") || key_is(arg, len, "bw"))
     {
-      if ((g->bandwidth = parse_bandwidth(value)) < 0)
+      if (parse_bandwidth(value, &g->bandwidth))
       {
         return error("set: bad bandwidth (12.5 or 25): %s", value);
       }
@@ -815,7 +843,7 @@ static int parse_set(int argc, char **argv, struct request *r)
     {
       long f;
 
-      if (parse_freq(value, &f) < 0)
+      if (parse_freq(value, &f))
       {
         return error("set: bad frequency (MHz, up to 4 decimals): %s", value);
       }
@@ -834,7 +862,7 @@ static int parse_set(int argc, char **argv, struct request *r)
     {
       char code[5];
 
-      if (parse_tone(value, code) < 0)
+      if (parse_tone(value, code))
       {
         return error("set: bad tone (none, CTCSS Hz, 0001-0038 or DCS like 023N): %s", value);
       }
@@ -851,7 +879,7 @@ static int parse_set(int argc, char **argv, struct request *r)
     }
     else if (key_is(arg, len, "squelch"))
     {
-      if (parse_int(value, 0, 8, &g->squelch) < 0)
+      if (parse_int(value, 0, 8, &g->squelch))
       {
         return error("set: bad squelch (0-8): %s", value);
       }
@@ -867,7 +895,7 @@ static int parse_set(int argc, char **argv, struct request *r)
 
 static int parse_volume(int argc, char **argv, struct request *r)
 {
-  if (argc != 1 || parse_int(argv[0], 1, 8, &r->volume) < 0)
+  if (argc != 1 || parse_int(argv[0], 1, 8, &r->volume))
   {
     return error("volume: expected a volume from 1 to 8");
   }
@@ -882,7 +910,7 @@ static int parse_filter(int argc, char **argv, struct request *r)
   }
   for (int i = 0; i < 3; i++)
   {
-    if ((r->filter[i] = parse_on_off(argv[i])) < 0)
+    if (parse_on_off(argv[i], &r->filter[i]))
     {
       return error("filter: expected on or off: %s", argv[i]);
     }
@@ -892,7 +920,7 @@ static int parse_filter(int argc, char **argv, struct request *r)
 
 static int parse_tail(int argc, char **argv, struct request *r)
 {
-  if (argc != 1 || (r->tail = parse_on_off(argv[0])) < 0)
+  if (argc != 1 || parse_on_off(argv[0], &r->tail))
   {
     return error("tail: expected on or off");
   }
@@ -920,9 +948,9 @@ static int run_connect(int fd, const struct request *r)
 static int print_version(int fd, int with_key)
 {
   char resp[LINE_MAX_LEN];
-  const char *v = query(fd, "AT+VERSION", "+VERSION:", resp, sizeof(resp));
+  const char *v;
 
-  if (v == NULL)
+  if (query(fd, "AT+VERSION", "+VERSION:", resp, sizeof(resp), &v))
   {
     return -1;
   }
@@ -933,10 +961,10 @@ static int print_version(int fd, int with_key)
 static int print_rssi(int fd, int with_key)
 {
   char resp[LINE_MAX_LEN];
-  const char *p = query(fd, "RSSI?", "RSSI", resp, sizeof(resp));
+  const char *p;
   int rssi;
 
-  if (p == NULL)
+  if (query(fd, "RSSI?", "RSSI", resp, sizeof(resp), &p))
   {
     return -1;
   }
@@ -944,7 +972,7 @@ static int print_rssi(int fd, int with_key)
   {
     p++;
   }
-  if (parse_int(p, 0, 255, &rssi) < 0)
+  if (parse_int(p, 0, 255, &rssi))
   {
     return error("RSSI?: can't parse the response: %s", resp);
   }
@@ -970,20 +998,17 @@ static int run_info(int fd, const struct request *r)
   int ret;
 
   (void) r;
-  if (print_version(fd, 1) < 0 || print_rssi(fd, 1) < 0)
+  if (print_version(fd, 1) || print_rssi(fd, 1))
   {
     return -1;
   }
   /* Channel settings are only shown if the firmware can report them. */
-  if ((ret = read_group(fd, &g)) < 0)
-  {
-    return -1;
-  }
+  ret = read_group(fd, &g);
   if (ret == 0)
   {
     print_group(&g);
   }
-  return 0;
+  return ret == ENOTSUP ? 0 : ret;
 }
 
 static int run_get(int fd, const struct request *r)
@@ -992,13 +1017,13 @@ static int run_get(int fd, const struct request *r)
   char value[32];
   int ret;
 
-  if ((ret = read_group(fd, &g)) != 0)
+  if ((ret = read_group(fd, &g)))
   {
-    if (ret > 0)
+    if (ret == ENOTSUP)
     {
       return error("get: the module doesn't support reading channel settings (AT+DMOREADGROUP)");
     }
-    return -1;
+    return ret;
   }
 
   if (r->have_key)
@@ -1020,14 +1045,14 @@ static int run_set(int fd, const struct request *r)
 
   if (r->have != HAVE_ALL)
   {
-    if ((ret = read_group(fd, &cur)) != 0)
+    if ((ret = read_group(fd, &cur)))
     {
-      if (ret > 0)
+      if (ret == ENOTSUP)
       {
         return error("set: the module can't report its current settings (AT+DMOREADGROUP), "
           "so all of bandwidth, tx, rx, tx-tone, squelch and rx-tone must be given");
       }
-      return -1;
+      return ret;
     }
     if (!(r->have & HAVE(KEY_BANDWIDTH)))
     {
@@ -1086,10 +1111,11 @@ static int run_tail(int fd, const struct request *r)
 static int run_raw(int fd, const struct request *r)
 {
   char resp[LINE_MAX_LEN];
+  int ret;
 
-  if (transact(fd, r->raw, NULL, resp, sizeof(resp)) < 0)
+  if ((ret = transact(fd, r->raw, NULL, resp, sizeof(resp))))
   {
-    return transact_error(r->raw);
+    return transact_error(r->raw, ret);
   }
   printf("%s\n", resp);
   return 0;
@@ -1174,14 +1200,14 @@ static int run(int argc, char **argv)
       {
         int baud;
 
-        if (parse_int(optarg, 1, 4000000, &baud) < 0 || baud_to_speed(baud, &speed) < 0)
+        if (parse_int(optarg, 1, 4000000, &baud) || baud_to_speed(baud, &speed))
         {
           return error("unsupported baud rate: %s", optarg);
         }
         break;
       }
     case 't':
-      if (parse_int(optarg, 1, 600000, &timeout_ms) < 0)
+      if (parse_int(optarg, 1, 600000, &timeout_ms))
       {
         return error("bad timeout: %s", optarg);
       }
@@ -1234,7 +1260,7 @@ static int run(int argc, char **argv)
   {
     return error("%s: too many arguments", cmd->name);
   }
-  if (cmd->parse != NULL && cmd->parse(argc, argv, &req) < 0)
+  if (cmd->parse != NULL && cmd->parse(argc, argv, &req))
   {
     return -1;
   }
@@ -1244,7 +1270,7 @@ static int run(int argc, char **argv)
     return cmd->run(-1, &req);
   }
 
-  if ((fd = open_port(device, speed)) < 0)
+  if (open_port(device, speed, &fd))
   {
     return -1;
   }
@@ -1276,9 +1302,8 @@ int main(int argc, char **argv)
 
   if (fflush(stdout) == EOF || ferror(stdout))
   {
-    error("can't write output: %s", strerror(errno));
-    ret = -1;
+    ret = error("can't write output: %s", strerror(errno));
   }
 
-  return ret < 0 ? 1 : 0;
+  return ret == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
