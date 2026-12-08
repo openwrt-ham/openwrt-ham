@@ -5,6 +5,9 @@
  * command gets a one-line response. Channel settings (the "group") can be read
  * back on firmware that supports AT+DMOREADGROUP; volume, filter and tail tone
  * settings are write-only.
+ *
+ * Error handling: functions print their own error message (to stderr) and
+ * return -1; main() turns any failure into exit status 1.
  */
 
 #define _DEFAULT_SOURCE
@@ -18,18 +21,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/file.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
 #define DEFAULT_DEVICE "/dev/ttyUSB0"
-#define DEFAULT_BAUD 9600
 #define DEFAULT_TIMEOUT_MS 1000
 #define LINE_MAX_LEN 256
 
+#define ARRAY_SIZE(a) ((int) (sizeof(a) / sizeof((a)[0])))
+
 static const char *prog = "sa818";
 static int verbose;
-static int skip_connect;
 static int timeout_ms = DEFAULT_TIMEOUT_MS;
 
 /* The 38 CTCSS tones in module code order (code 1 = 67.0 Hz), in 0.1 Hz. */
@@ -39,7 +43,6 @@ static const int ctcss_tones[] = {
   1365, 1413, 1462, 1514, 1567, 1622, 1679, 1738, 1799, 1862,
   1928, 2035, 2107, 2181, 2257, 2336, 2418, 2503,
 };
-#define CTCSS_COUNT ((int) (sizeof(ctcss_tones) / sizeof(ctcss_tones[0])))
 
 /* The 104 standard DCS codes (octal). The module takes them as nnnN or nnnI. */
 static const char *const dcs_codes[] = {
@@ -55,7 +58,6 @@ static const char *const dcs_codes[] = {
   "627", "631", "632", "654", "662", "664", "703", "712", "723", "731",
   "732", "734", "743", "754",
 };
-#define DCS_COUNT ((int) (sizeof(dcs_codes) / sizeof(dcs_codes[0])))
 
 static const struct {
   long rate;
@@ -81,7 +83,38 @@ struct group {
   char rx_tone[5];
 };
 
-static void die(const char *fmt, ...)
+/* Channel setting keys, in the order of the module's group fields. */
+enum key {
+  KEY_BANDWIDTH,
+  KEY_TX,
+  KEY_RX,
+  KEY_TX_TONE,
+  KEY_SQUELCH,
+  KEY_RX_TONE,
+  KEY_COUNT,
+};
+
+static const char *const key_names[KEY_COUNT] = {
+  "bandwidth", "tx", "rx", "tx-tone", "squelch", "rx-tone",
+};
+
+#define HAVE(key) (1 << (key))
+#define HAVE_ALL ((1 << KEY_COUNT) - 1)
+
+/* A command's arguments, checked before the module is contacted. */
+struct request {
+  enum key key;       /* get KEY */
+  int have_key;
+  struct group group; /* set */
+  int have;           /* set: HAVE() bits of the keys given */
+  int volume;
+  int filter[3];      /* emphasis, high-pass, low-pass; 1 = on */
+  int tail;
+  const char *raw;
+};
+
+__attribute__((format(printf, 1, 2)))
+static int error(const char *fmt, ...)
 {
   va_list ap;
 
@@ -90,7 +123,7 @@ static void die(const char *fmt, ...)
   vfprintf(stderr, fmt, ap);
   va_end(ap);
   fputc('\n', stderr);
-  exit(1);
+  return -1;
 }
 
 static void usage(FILE *f)
@@ -135,71 +168,369 @@ static void usage(FILE *f)
     prog, DEFAULT_TIMEOUT_MS);
 }
 
+/* --- value parsing and formatting --- */
+
+/* Parse a decimal integer in [min, max]; only digits, no sign or spaces. */
+static int parse_int(const char *s, int min, int max, int *out)
+{
+  long v = 0;
+
+  if (*s == '\0')
+  {
+    return -1;
+  }
+  for (; *s != '\0'; s++)
+  {
+    if (*s < '0' || *s > '9')
+    {
+      return -1;
+    }
+    v = v * 10 + (*s - '0');
+    if (v > max)
+    {
+      return -1;
+    }
+  }
+  if (v < min)
+  {
+    return -1;
+  }
+  *out = (int) v;
+  return 0;
+}
+
+/*
+ * Parse an unsigned decimal number with at most int_max integer digits and
+ * at most frac_max decimals, scaled by 10^frac_max. "88.5" with frac_max 1
+ * gives 885.
+ */
+static int parse_fixed(const char *s, int int_max, int frac_max, long *out)
+{
+  long v = 0;
+  int int_digits = 0, frac_digits = 0;
+
+  for (; *s >= '0' && *s <= '9'; s++)
+  {
+    if (++int_digits > int_max)
+    {
+      return -1;
+    }
+    v = v * 10 + (*s - '0');
+  }
+  if (int_digits == 0)
+  {
+    return -1;
+  }
+  if (*s == '.')
+  {
+    for (s++; *s >= '0' && *s <= '9'; s++)
+    {
+      if (++frac_digits > frac_max)
+      {
+        return -1;
+      }
+      v = v * 10 + (*s - '0');
+    }
+  }
+  if (*s != '\0')
+  {
+    return -1;
+  }
+  for (; frac_digits < frac_max; frac_digits++)
+  {
+    v *= 10;
+  }
+  *out = v;
+  return 0;
+}
+
+static int parse_on_off(const char *s)
+{
+  if (strcasecmp(s, "on") == 0 || strcmp(s, "1") == 0)
+  {
+    return 1;
+  }
+  if (strcasecmp(s, "off") == 0 || strcmp(s, "0") == 0)
+  {
+    return 0;
+  }
+  return -1;
+}
+
+static int parse_bandwidth(const char *s)
+{
+  if (strcmp(s, "12.5") == 0 || strcasecmp(s, "narrow") == 0)
+  {
+    return 0;
+  }
+  if (strcmp(s, "25") == 0 || strcasecmp(s, "wide") == 0)
+  {
+    return 1;
+  }
+  return -1;
+}
+
+/* Parse "MHz[.fraction]" with up to 4 decimals into units of 100 Hz. */
+static int parse_freq(const char *s, long *out)
+{
+  return parse_fixed(s, 3, 4, out);
+}
+
+static void format_freq(long f, char *buf, size_t size)
+{
+  snprintf(buf, size, "%ld.%04ld", f / 10000, f % 10000);
+}
+
+/* Parse a tone given by the user into the module's 4 character code. */
+static int parse_tone(const char *s, char out[5])
+{
+  size_t len = strlen(s);
+  long tenths;
+
+  if (strcasecmp(s, "none") == 0 || strcasecmp(s, "off") == 0 || strcmp(s, "0") == 0)
+  {
+    strcpy(out, "0000");
+    return 0;
+  }
+
+  /* CTCSS code: 0000-0038 */
+  if (len == 4 && strspn(s, "0123456789") == 4)
+  {
+    if (atoi(s) > ARRAY_SIZE(ctcss_tones))
+    {
+      return -1;
+    }
+    memcpy(out, s, 5);
+    return 0;
+  }
+
+  /* DCS code: [D]nnnN or [D]nnnI */
+  if (len == 5 && (s[0] == 'D' || s[0] == 'd'))
+  {
+    s++;
+    len--;
+  }
+  if (len == 4 && strchr("NnIi", s[3]) != NULL)
+  {
+    for (int i = 0; i < ARRAY_SIZE(dcs_codes); i++)
+    {
+      if (strncmp(s, dcs_codes[i], 3) == 0)
+      {
+        snprintf(out, 5, "%s%c", dcs_codes[i], s[3] == 'n' || s[3] == 'N' ? 'N' : 'I');
+        return 0;
+      }
+    }
+    return -1;
+  }
+
+  /* CTCSS frequency in Hz, e.g. 67, 67.0 or 88.5 */
+  if (parse_fixed(s, 3, 1, &tenths) == 0)
+  {
+    for (int i = 0; i < ARRAY_SIZE(ctcss_tones); i++)
+    {
+      if (ctcss_tones[i] == tenths)
+      {
+        snprintf(out, 5, "%04d", i + 1);
+        return 0;
+      }
+    }
+  }
+
+  return -1;
+}
+
+static void format_tone(const char *code, char *buf, size_t size)
+{
+  int n;
+
+  if (strcmp(code, "0000") == 0)
+  {
+    snprintf(buf, size, "none");
+  }
+  else if (strspn(code, "0123456789") == 4 && (n = atoi(code)) <= ARRAY_SIZE(ctcss_tones))
+  {
+    snprintf(buf, size, "%d.%d", ctcss_tones[n - 1] / 10, ctcss_tones[n - 1] % 10);
+  }
+  else
+  {
+    snprintf(buf, size, "%s", code);
+  }
+}
+
+static void format_group_value(const struct group *g, enum key key, char *buf, size_t size)
+{
+  switch (key)
+  {
+  case KEY_BANDWIDTH:
+    snprintf(buf, size, "%s", g->bandwidth ? "25" : "12.5");
+    break;
+  case KEY_TX:
+    format_freq(g->tx, buf, size);
+    break;
+  case KEY_RX:
+    format_freq(g->rx, buf, size);
+    break;
+  case KEY_TX_TONE:
+    format_tone(g->tx_tone, buf, size);
+    break;
+  case KEY_SQUELCH:
+    snprintf(buf, size, "%d", g->squelch);
+    break;
+  case KEY_RX_TONE:
+  case KEY_COUNT:
+    format_tone(g->rx_tone, buf, size);
+    break;
+  }
+}
+
+static void print_group(const struct group *g)
+{
+  char value[32];
+
+  for (int i = 0; i < KEY_COUNT; i++)
+  {
+    format_group_value(g, (enum key) i, value, sizeof(value));
+    printf("%s=%s\n", key_names[i], value);
+  }
+}
+
+static void trim(char *s)
+{
+  size_t len;
+  char *p = s;
+
+  while (*p == ' ')
+  {
+    p++;
+  }
+  memmove(s, p, strlen(p) + 1);
+  len = strlen(s);
+  while (len > 0 && s[len - 1] == ' ')
+  {
+    s[--len] = '\0';
+  }
+}
+
+/* Parse "bandwidth,tx,rx,tx-tone,squelch,rx-tone" from AT+DMOREADGROUP. */
+static int parse_group_response(const char *text, struct group *g)
+{
+  char buf[LINE_MAX_LEN];
+  char *fields[KEY_COUNT];
+  char *p = buf;
+  int n = 0;
+
+  snprintf(buf, sizeof(buf), "%s", text);
+  while (n < KEY_COUNT)
+  {
+    fields[n++] = p;
+    p = strchr(p, ',');
+    if (p == NULL)
+    {
+      break;
+    }
+    *p++ = '\0';
+  }
+  if (n != KEY_COUNT || p != NULL)
+  {
+    return -1;
+  }
+  for (int i = 0; i < KEY_COUNT; i++)
+  {
+    trim(fields[i]);
+  }
+
+  if (parse_int(fields[KEY_BANDWIDTH], 0, 1, &g->bandwidth) < 0
+    || parse_freq(fields[KEY_TX], &g->tx) < 0
+    || parse_freq(fields[KEY_RX], &g->rx) < 0
+    || parse_tone(fields[KEY_TX_TONE], g->tx_tone) < 0
+    || parse_int(fields[KEY_SQUELCH], 0, 8, &g->squelch) < 0
+    || parse_tone(fields[KEY_RX_TONE], g->rx_tone) < 0)
+  {
+    return -1;
+  }
+  return 0;
+}
+
 /* --- serial port --- */
 
-static speed_t baud_to_speed(long rate)
+static int baud_to_speed(long rate, speed_t *speed)
 {
-  for (size_t i = 0; i < sizeof(bauds) / sizeof(bauds[0]); i++)
+  for (int i = 0; i < ARRAY_SIZE(bauds); i++)
   {
     if (bauds[i].rate == rate)
     {
-      return bauds[i].speed;
+      *speed = bauds[i].speed;
+      return 0;
     }
   }
-  die("unsupported baud rate: %ld", rate);
-  return B0;
+  return -1;
 }
 
-static int open_port(const char *device, long baud)
+/* Returns the file descriptor, or -1. */
+static int open_port(const char *device, speed_t speed)
 {
   struct termios tio;
-  speed_t speed = baud_to_speed(baud);
   int fd;
 
   fd = open(device, O_RDWR | O_NOCTTY | O_CLOEXEC);
   if (fd < 0)
   {
-    die("%s: %s", device, strerror(errno));
+    return error("%s: %s", device, strerror(errno));
+  }
+
+  if (flock(fd, LOCK_EX | LOCK_NB) < 0)
+  {
+    int err = errno;
+
+    close(fd);
+    if (err == EWOULDBLOCK)
+    {
+      return error("%s: in use by another process", device);
+    }
+    return error("%s: can't lock: %s", device, strerror(err));
   }
 
   if (tcgetattr(fd, &tio) < 0)
   {
-    die("%s: %s", device, strerror(errno));
+    goto fail;
   }
 
   /* 8N1, no flow control, raw */
   cfmakeraw(&tio);
-  tio.c_cflag &= ~(CSIZE | PARENB | CSTOPB);
+  tio.c_cflag &= ~(tcflag_t) (CSIZE | PARENB | CSTOPB);
 #ifdef CRTSCTS
-  tio.c_cflag &= ~CRTSCTS;
+  tio.c_cflag &= ~(tcflag_t) CRTSCTS;
 #endif
   tio.c_cflag |= CS8 | CLOCAL | CREAD;
-  tio.c_iflag &= ~(IXON | IXOFF | IXANY);
+  tio.c_iflag &= ~(tcflag_t) (IXON | IXOFF | IXANY);
   tio.c_cc[VMIN] = 0;
   tio.c_cc[VTIME] = 0;
-  cfsetispeed(&tio, speed);
-  cfsetospeed(&tio, speed);
-
-  if (tcsetattr(fd, TCSANOW, &tio) < 0)
+  if (cfsetispeed(&tio, speed) < 0 || cfsetospeed(&tio, speed) < 0
+    || tcsetattr(fd, TCSANOW, &tio) < 0 || tcflush(fd, TCIOFLUSH) < 0)
   {
-    die("%s: %s", device, strerror(errno));
+    goto fail;
   }
-  tcflush(fd, TCIOFLUSH);
 
   return fd;
+
+fail:
+  error("%s: %s", device, strerror(errno));
+  close(fd);
+  return -1;
 }
 
 static long now_ms(void)
 {
   struct timespec ts;
 
+  /* CLOCK_MONOTONIC is always available on Linux */
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
 /*
  * Read one non-empty line, without the line ending. Returns 0 on success and
- * -1 on timeout (errno = ETIMEDOUT) or error.
+ * -1 with errno set on timeout (ETIMEDOUT) or error. Doesn't print anything.
  */
 static int read_line(int fd, char *buf, size_t size, long deadline)
 {
@@ -250,7 +581,9 @@ static int read_line(int fd, char *buf, size_t size, long deadline)
     }
     if (n == 0)
     {
-      continue;
+      /* readable but no data: the device is gone */
+      errno = EIO;
+      return -1;
     }
 
     if (c == '\r' || c == '\n')
@@ -269,7 +602,7 @@ static int read_line(int fd, char *buf, size_t size, long deadline)
   }
 }
 
-static void write_all(int fd, const char *buf, size_t len)
+static int write_all(int fd, const char *buf, size_t len)
 {
   while (len > 0)
   {
@@ -281,17 +614,18 @@ static void write_all(int fd, const char *buf, size_t len)
       {
         continue;
       }
-      die("write: %s", strerror(errno));
+      return -1;
     }
     buf += n;
     len -= (size_t) n;
   }
+  return 0;
 }
 
 /*
  * Send a command and wait for a response line starting with expect (any line
- * if expect is NULL). Other lines are skipped. Returns 0 on success, -1 on
- * timeout or error.
+ * if expect is NULL). Other lines are skipped. Returns 0 on success and -1
+ * with errno set on timeout (ETIMEDOUT) or error. Doesn't print errors.
  */
 static int transact(int fd, const char *cmd, const char *expect, char *resp, size_t size)
 {
@@ -302,10 +636,13 @@ static int transact(int fd, const char *cmd, const char *expect, char *resp, siz
     fprintf(stderr, "> %s\n", cmd);
   }
 
-  tcflush(fd, TCIFLUSH);
-  write_all(fd, cmd, strlen(cmd));
-  write_all(fd, "\r\n", 2);
-  tcdrain(fd);
+  if (tcflush(fd, TCIFLUSH) < 0
+    || write_all(fd, cmd, strlen(cmd)) < 0
+    || write_all(fd, "\r\n", 2) < 0
+    || tcdrain(fd) < 0)
+  {
+    return -1;
+  }
 
   deadline = now_ms() + timeout_ms;
   for (;;)
@@ -325,14 +662,24 @@ static int transact(int fd, const char *cmd, const char *expect, char *resp, siz
   }
 }
 
-/* Like transact(), but exits on failure. Returns the text after expect. */
+static int transact_error(const char *cmd)
+{
+  if (errno == ETIMEDOUT)
+  {
+    return error("%s: no response from the module", cmd);
+  }
+  return error("%s: %s", cmd, strerror(errno));
+}
+
+/* Like transact(), but prints errors. Returns the text after expect, or NULL. */
 static const char *query(int fd, const char *cmd, const char *expect, char *resp, size_t size)
 {
   const char *p;
 
   if (transact(fd, cmd, expect, resp, size) < 0)
   {
-    die("%s: no response from module: %s", cmd, strerror(errno));
+    transact_error(cmd);
+    return NULL;
   }
 
   p = resp + strlen(expect);
@@ -344,280 +691,54 @@ static const char *query(int fd, const char *cmd, const char *expect, char *resp
 }
 
 /* Send a setting command whose response is "<expect>0" on success. */
-static void set_command(int fd, const char *cmd, const char *expect)
+static int set_command(int fd, const char *cmd, const char *expect)
 {
   char resp[LINE_MAX_LEN];
   const char *result = query(fd, cmd, expect, resp, sizeof(resp));
 
+  if (result == NULL)
+  {
+    return -1;
+  }
   if (strcmp(result, "0") != 0)
   {
-    die("%s: module rejected the command (response: %s)", cmd, resp);
+    return error("%s: the module rejected the command (response: %s)", cmd, resp);
   }
-}
-
-/* --- value parsing and formatting --- */
-
-static int parse_int(const char *s, int min, int max, int *out)
-{
-  char *end;
-  long v;
-
-  errno = 0;
-  v = strtol(s, &end, 10);
-  if (errno != 0 || end == s || *end != '\0' || v < min || v > max)
-  {
-    return -1;
-  }
-  *out = (int) v;
   return 0;
-}
-
-static int parse_on_off(const char *s)
-{
-  if (strcasecmp(s, "on") == 0 || strcmp(s, "1") == 0)
-  {
-    return 1;
-  }
-  if (strcasecmp(s, "off") == 0 || strcmp(s, "0") == 0)
-  {
-    return 0;
-  }
-  return -1;
-}
-
-static int parse_bandwidth(const char *s)
-{
-  if (strcmp(s, "12.5") == 0 || strcasecmp(s, "narrow") == 0)
-  {
-    return 0;
-  }
-  if (strcmp(s, "25") == 0 || strcasecmp(s, "wide") == 0)
-  {
-    return 1;
-  }
-  return -1;
-}
-
-static const char *format_bandwidth(int bw)
-{
-  return bw ? "25" : "12.5";
-}
-
-/* Parse "MHz[.fraction]" with up to 4 decimals into units of 100 Hz. */
-static int parse_freq(const char *s, long *out)
-{
-  long mhz = 0, frac = 0;
-  int int_digits = 0, frac_digits = 0;
-  const char *p = s;
-
-  for (; *p >= '0' && *p <= '9'; p++)
-  {
-    mhz = mhz * 10 + (*p - '0');
-    int_digits++;
-  }
-  if (int_digits == 0 || int_digits > 3)
-  {
-    return -1;
-  }
-  if (*p == '.')
-  {
-    for (p++; *p >= '0' && *p <= '9'; p++)
-    {
-      if (++frac_digits > 4)
-      {
-        return -1;
-      }
-      frac = frac * 10 + (*p - '0');
-    }
-  }
-  if (*p != '\0')
-  {
-    return -1;
-  }
-  for (; frac_digits < 4; frac_digits++)
-  {
-    frac *= 10;
-  }
-  *out = mhz * 10000 + frac;
-  return 0;
-}
-
-static void format_freq(long f, char *buf, size_t size)
-{
-  snprintf(buf, size, "%ld.%04ld", f / 10000, f % 10000);
-}
-
-/* Parse a tone given by the user into the module's 4 character code. */
-static int parse_tone(const char *s, char out[5])
-{
-  size_t len = strlen(s);
-
-  if (strcasecmp(s, "none") == 0 || strcasecmp(s, "off") == 0 || strcmp(s, "0") == 0)
-  {
-    strcpy(out, "0000");
-    return 0;
-  }
-
-  /* CTCSS code: 0000-0038 */
-  if (len == 4 && strspn(s, "0123456789") == 4)
-  {
-    if (atoi(s) > CTCSS_COUNT)
-    {
-      return -1;
-    }
-    memcpy(out, s, 5);
-    return 0;
-  }
-
-  /* DCS code: [D]nnnN or [D]nnnI, nnn octal */
-  if (len >= 1 && (s[0] == 'D' || s[0] == 'd') && len == 5)
-  {
-    s++;
-    len--;
-  }
-  if (len == 4 && strspn(s, "01234567") == 3 && strchr("NnIi", s[3]) != NULL)
-  {
-    int known = 0;
-
-    for (int i = 0; i < DCS_COUNT; i++)
-    {
-      known |= strncmp(s, dcs_codes[i], 3) == 0;
-    }
-    if (!known)
-    {
-      return -1;
-    }
-    snprintf(out, 5, "%.3s%c", s, s[3] == 'n' || s[3] == 'N' ? 'N' : 'I');
-    return 0;
-  }
-
-  /* CTCSS frequency in Hz, e.g. 67, 67.0 or 88.5 */
-  {
-    char *end;
-    double hz = strtod(s, &end);
-
-    if (end != s && *end == '\0')
-    {
-      int tenths = (int) (hz * 10 + 0.5);
-
-      for (int i = 0; i < CTCSS_COUNT; i++)
-      {
-        if (ctcss_tones[i] == tenths)
-        {
-          snprintf(out, 5, "%04d", i + 1);
-          return 0;
-        }
-      }
-    }
-  }
-
-  return -1;
-}
-
-static void format_tone(const char *code, char *buf, size_t size)
-{
-  if (strspn(code, "0123456789") == 4)
-  {
-    int n = atoi(code);
-
-    if (n == 0)
-    {
-      snprintf(buf, size, "none");
-    }
-    else if (n <= CTCSS_COUNT)
-    {
-      snprintf(buf, size, "%d.%d", ctcss_tones[n - 1] / 10, ctcss_tones[n - 1] % 10);
-    }
-    else
-    {
-      snprintf(buf, size, "%s", code);
-    }
-    return;
-  }
-  snprintf(buf, size, "%s", code);
 }
 
 /* --- module operations --- */
 
-static void connect(int fd)
+static int module_connect(int fd)
 {
-  set_command(fd, "AT+DMOCONNECT", "+DMOCONNECT:");
+  return set_command(fd, "AT+DMOCONNECT", "+DMOCONNECT:");
 }
 
-static void trim(char *s)
-{
-  size_t len;
-  char *p = s;
-
-  while (*p == ' ')
-  {
-    p++;
-  }
-  memmove(s, p, strlen(p) + 1);
-  len = strlen(s);
-  while (len > 0 && s[len - 1] == ' ')
-  {
-    s[--len] = '\0';
-  }
-}
-
-/* Parse "bandwidth,tx,rx,tx-tone,squelch,rx-tone" from AT+DMOREADGROUP. */
-static int parse_group_response(const char *text, struct group *g)
-{
-  char buf[LINE_MAX_LEN];
-  char *fields[6];
-  char *p = buf;
-  int n = 0;
-
-  snprintf(buf, sizeof(buf), "%s", text);
-  while (n < 6)
-  {
-    fields[n++] = p;
-    p = strchr(p, ',');
-    if (p == NULL)
-    {
-      break;
-    }
-    *p++ = '\0';
-  }
-  if (n != 6 || p != NULL)
-  {
-    return -1;
-  }
-  for (int i = 0; i < 6; i++)
-  {
-    trim(fields[i]);
-  }
-
-  if (parse_int(fields[0], 0, 1, &g->bandwidth) < 0
-    || parse_freq(fields[1], &g->tx) < 0
-    || parse_freq(fields[2], &g->rx) < 0
-    || parse_tone(fields[3], g->tx_tone) < 0
-    || parse_int(fields[4], 0, 8, &g->squelch) < 0
-    || parse_tone(fields[5], g->rx_tone) < 0)
-  {
-    return -1;
-  }
-  return 0;
-}
-
-/* Returns 0 on success, -1 if the module doesn't answer AT+DMOREADGROUP. */
+/*
+ * Returns 0 on success, 1 if the module doesn't answer AT+DMOREADGROUP
+ * (older firmware), and -1 on other errors (printed).
+ */
 static int read_group(int fd, struct group *g)
 {
+  static const char cmd[] = "AT+DMOREADGROUP", expect[] = "+DMOREADGROUP:";
   char resp[LINE_MAX_LEN];
 
-  if (transact(fd, "AT+DMOREADGROUP", "+DMOREADGROUP:", resp, sizeof(resp)) < 0)
+  if (transact(fd, cmd, expect, resp, sizeof(resp)) < 0)
   {
-    return -1;
+    if (errno == ETIMEDOUT)
+    {
+      return 1;
+    }
+    return transact_error(cmd);
   }
-  if (parse_group_response(resp + strlen("+DMOREADGROUP:"), g) < 0)
+  if (parse_group_response(resp + strlen(expect), g) < 0)
   {
-    die("can't parse the module's response: %s", resp);
+    return error("%s: can't parse the response: %s", cmd, resp);
   }
   return 0;
 }
 
-static void write_group(int fd, const struct group *g)
+static int write_group(int fd, const struct group *g)
 {
   char cmd[LINE_MAX_LEN], tx[24], rx[24];
 
@@ -625,344 +746,406 @@ static void write_group(int fd, const struct group *g)
   format_freq(g->rx, rx, sizeof(rx));
   snprintf(cmd, sizeof(cmd), "AT+DMOSETGROUP=%d,%s,%s,%s,%d,%s",
     g->bandwidth, tx, rx, g->tx_tone, g->squelch, g->rx_tone);
-  set_command(fd, cmd, "+DMOSETGROUP:");
+  return set_command(fd, cmd, "+DMOSETGROUP:");
 }
 
-static const char *group_keys[] = { "bandwidth", "tx", "rx", "tx-tone", "squelch", "rx-tone" };
+/* --- commands: argument parsing (no module access) --- */
 
-static void format_group_value(const struct group *g, const char *key, char *buf, size_t size)
+static int parse_get(int argc, char **argv, struct request *r)
 {
-  if (strcmp(key, "bandwidth") == 0)
+  if (argc > 1)
   {
-    snprintf(buf, size, "%s", format_bandwidth(g->bandwidth));
+    return error("get: too many arguments");
   }
-  else if (strcmp(key, "tx") == 0)
+  if (argc == 0)
   {
-    format_freq(g->tx, buf, size);
+    return 0;
   }
-  else if (strcmp(key, "rx") == 0)
+  for (int i = 0; i < KEY_COUNT; i++)
   {
-    format_freq(g->rx, buf, size);
+    if (strcmp(argv[0], key_names[i]) == 0)
+    {
+      r->key = (enum key) i;
+      r->have_key = 1;
+      return 0;
+    }
   }
-  else if (strcmp(key, "tx-tone") == 0)
-  {
-    format_tone(g->tx_tone, buf, size);
-  }
-  else if (strcmp(key, "squelch") == 0)
-  {
-    snprintf(buf, size, "%d", g->squelch);
-  }
-  else
-  {
-    format_tone(g->rx_tone, buf, size);
-  }
+  return error("get: unknown key: %s", argv[0]);
 }
 
-static void print_group(const struct group *g)
+/* Does "KEY=..." have the key name? */
+static int key_is(const char *arg, size_t key_len, const char *name)
 {
-  char value[32];
-
-  for (size_t i = 0; i < sizeof(group_keys) / sizeof(group_keys[0]); i++)
-  {
-    format_group_value(g, group_keys[i], value, sizeof(value));
-    printf("%s=%s\n", group_keys[i], value);
-  }
+  return strlen(name) == key_len && strncmp(arg, name, key_len) == 0;
 }
 
-/* --- commands --- */
+static int parse_set(int argc, char **argv, struct request *r)
+{
+  struct group *g = &r->group;
 
-static void cmd_version(int fd, int with_key)
+  if (argc == 0)
+  {
+    return error("set: no settings given");
+  }
+
+  for (int i = 0; i < argc; i++)
+  {
+    const char *arg = argv[i];
+    const char *eq = strchr(arg, '=');
+    const char *value;
+    size_t len;
+    int tx = 0, rx = 0;
+
+    if (eq == NULL)
+    {
+      return error("set: expected KEY=VALUE: %s", arg);
+    }
+    len = (size_t) (eq - arg);
+    value = eq + 1;
+
+    if (key_is(arg, len, "bandwidth") || key_is(arg, len, "bw"))
+    {
+      if ((g->bandwidth = parse_bandwidth(value)) < 0)
+      {
+        return error("set: bad bandwidth (12.5 or 25): %s", value);
+      }
+      r->have |= HAVE(KEY_BANDWIDTH);
+    }
+    else if ((tx = key_is(arg, len, "tx")) || (rx = key_is(arg, len, "rx")) || key_is(arg, len, "freq"))
+    {
+      long f;
+
+      if (parse_freq(value, &f) < 0)
+      {
+        return error("set: bad frequency (MHz, up to 4 decimals): %s", value);
+      }
+      if (!rx)
+      {
+        g->tx = f;
+        r->have |= HAVE(KEY_TX);
+      }
+      if (!tx)
+      {
+        g->rx = f;
+        r->have |= HAVE(KEY_RX);
+      }
+    }
+    else if ((tx = key_is(arg, len, "tx-tone")) || (rx = key_is(arg, len, "rx-tone")) || key_is(arg, len, "tone"))
+    {
+      char code[5];
+
+      if (parse_tone(value, code) < 0)
+      {
+        return error("set: bad tone (none, CTCSS Hz, 0001-0038 or DCS like 023N): %s", value);
+      }
+      if (!rx)
+      {
+        memcpy(g->tx_tone, code, sizeof(code));
+        r->have |= HAVE(KEY_TX_TONE);
+      }
+      if (!tx)
+      {
+        memcpy(g->rx_tone, code, sizeof(code));
+        r->have |= HAVE(KEY_RX_TONE);
+      }
+    }
+    else if (key_is(arg, len, "squelch"))
+    {
+      if (parse_int(value, 0, 8, &g->squelch) < 0)
+      {
+        return error("set: bad squelch (0-8): %s", value);
+      }
+      r->have |= HAVE(KEY_SQUELCH);
+    }
+    else
+    {
+      return error("set: unknown key: %.*s", (int) len, arg);
+    }
+  }
+  return 0;
+}
+
+static int parse_volume(int argc, char **argv, struct request *r)
+{
+  if (argc != 1 || parse_int(argv[0], 1, 8, &r->volume) < 0)
+  {
+    return error("volume: expected a volume from 1 to 8");
+  }
+  return 0;
+}
+
+static int parse_filter(int argc, char **argv, struct request *r)
+{
+  if (argc != 3)
+  {
+    return error("filter: expected three on/off values: emphasis, high-pass, low-pass");
+  }
+  for (int i = 0; i < 3; i++)
+  {
+    if ((r->filter[i] = parse_on_off(argv[i])) < 0)
+    {
+      return error("filter: expected on or off: %s", argv[i]);
+    }
+  }
+  return 0;
+}
+
+static int parse_tail(int argc, char **argv, struct request *r)
+{
+  if (argc != 1 || (r->tail = parse_on_off(argv[0])) < 0)
+  {
+    return error("tail: expected on or off");
+  }
+  return 0;
+}
+
+static int parse_raw(int argc, char **argv, struct request *r)
+{
+  if (argc != 1)
+  {
+    return error("raw: expected one command");
+  }
+  r->raw = argv[0];
+  return 0;
+}
+
+/* --- commands: execution --- */
+
+static int run_connect(int fd, const struct request *r)
+{
+  (void) r;
+  return module_connect(fd);
+}
+
+static int print_version(int fd, int with_key)
 {
   char resp[LINE_MAX_LEN];
   const char *v = query(fd, "AT+VERSION", "+VERSION:", resp, sizeof(resp));
 
+  if (v == NULL)
+  {
+    return -1;
+  }
   printf(with_key ? "version=%s\n" : "%s\n", v);
+  return 0;
 }
 
-static void cmd_rssi(int fd, int with_key)
+static int print_rssi(int fd, int with_key)
 {
   char resp[LINE_MAX_LEN];
   const char *p = query(fd, "RSSI?", "RSSI", resp, sizeof(resp));
   int rssi;
 
+  if (p == NULL)
+  {
+    return -1;
+  }
   while (*p == '=' || *p == ':' || *p == ' ')
   {
     p++;
   }
   if (parse_int(p, 0, 255, &rssi) < 0)
   {
-    die("can't parse the module's response: %s", resp);
+    return error("RSSI?: can't parse the response: %s", resp);
   }
   printf(with_key ? "rssi=%d\n" : "%d\n", rssi);
+  return 0;
 }
 
-static void cmd_get(int fd, int argc, char **argv)
+static int run_version(int fd, const struct request *r)
+{
+  (void) r;
+  return print_version(fd, 0);
+}
+
+static int run_rssi(int fd, const struct request *r)
+{
+  (void) r;
+  return print_rssi(fd, 0);
+}
+
+static int run_info(int fd, const struct request *r)
+{
+  struct group g;
+  int ret;
+
+  (void) r;
+  if (print_version(fd, 1) < 0 || print_rssi(fd, 1) < 0)
+  {
+    return -1;
+  }
+  /* Channel settings are only shown if the firmware can report them. */
+  if ((ret = read_group(fd, &g)) < 0)
+  {
+    return -1;
+  }
+  if (ret == 0)
+  {
+    print_group(&g);
+  }
+  return 0;
+}
+
+static int run_get(int fd, const struct request *r)
 {
   struct group g;
   char value[32];
+  int ret;
 
-  if (argc > 1)
+  if ((ret = read_group(fd, &g)) != 0)
   {
-    die("get: too many arguments");
-  }
-  if (argc == 1)
-  {
-    int found = 0;
-
-    for (size_t i = 0; i < sizeof(group_keys) / sizeof(group_keys[0]); i++)
+    if (ret > 0)
     {
-      found |= strcmp(argv[0], group_keys[i]) == 0;
+      return error("get: the module doesn't support reading channel settings (AT+DMOREADGROUP)");
     }
-    if (!found)
-    {
-      die("get: unknown key: %s", argv[0]);
-    }
+    return -1;
   }
 
-  if (read_group(fd, &g) < 0)
+  if (r->have_key)
   {
-    die("the module doesn't support reading channel settings (AT+DMOREADGROUP)");
-  }
-
-  if (argc == 1)
-  {
-    format_group_value(&g, argv[0], value, sizeof(value));
+    format_group_value(&g, r->key, value, sizeof(value));
     printf("%s\n", value);
   }
   else
   {
     print_group(&g);
   }
+  return 0;
 }
 
-enum {
-  HAVE_BANDWIDTH = 1 << 0,
-  HAVE_TX = 1 << 1,
-  HAVE_RX = 1 << 2,
-  HAVE_TX_TONE = 1 << 3,
-  HAVE_SQUELCH = 1 << 4,
-  HAVE_RX_TONE = 1 << 5,
-  HAVE_ALL = (1 << 6) - 1,
-};
-
-static void cmd_set(int fd, int argc, char **argv)
+static int run_set(int fd, const struct request *r)
 {
-  struct group g, cur;
-  int have = 0;
+  struct group g = r->group, cur;
+  int ret;
 
-  memset(&g, 0, sizeof(g));
-  if (argc == 0)
+  if (r->have != HAVE_ALL)
   {
-    die("set: no settings given");
-  }
-
-  for (int i = 0; i < argc; i++)
-  {
-    char *eq = strchr(argv[i], '=');
-    const char *key = argv[i], *value;
-
-    if (eq == NULL)
+    if ((ret = read_group(fd, &cur)) != 0)
     {
-      die("set: expected KEY=VALUE: %s", argv[i]);
+      if (ret > 0)
+      {
+        return error("set: the module can't report its current settings (AT+DMOREADGROUP), "
+          "so all of bandwidth, tx, rx, tx-tone, squelch and rx-tone must be given");
+      }
+      return -1;
     }
-    *eq = '\0';
-    value = eq + 1;
-
-    if (strcmp(key, "bandwidth") == 0 || strcmp(key, "bw") == 0)
-    {
-      if ((g.bandwidth = parse_bandwidth(value)) < 0)
-      {
-        die("set: bad bandwidth (12.5 or 25): %s", value);
-      }
-      have |= HAVE_BANDWIDTH;
-    }
-    else if (strcmp(key, "tx") == 0 || strcmp(key, "rx") == 0 || strcmp(key, "freq") == 0)
-    {
-      long f;
-
-      if (parse_freq(value, &f) < 0)
-      {
-        die("set: bad frequency (MHz, up to 4 decimals): %s", value);
-      }
-      if (key[0] != 'r')
-      {
-        g.tx = f;
-        have |= HAVE_TX;
-      }
-      if (key[0] != 't')
-      {
-        g.rx = f;
-        have |= HAVE_RX;
-      }
-    }
-    else if (strcmp(key, "tx-tone") == 0 || strcmp(key, "rx-tone") == 0 || strcmp(key, "tone") == 0)
-    {
-      char code[5];
-
-      if (parse_tone(value, code) < 0)
-      {
-        die("set: bad tone (none, CTCSS Hz, 0001-0038 or DCS like 023N): %s", value);
-      }
-      if (key[0] != 'r')
-      {
-        memcpy(g.tx_tone, code, sizeof(code));
-        have |= HAVE_TX_TONE;
-      }
-      if (key[0] != 't' || key[1] == 'o')
-      {
-        memcpy(g.rx_tone, code, sizeof(code));
-        have |= HAVE_RX_TONE;
-      }
-    }
-    else if (strcmp(key, "squelch") == 0)
-    {
-      if (parse_int(value, 0, 8, &g.squelch) < 0)
-      {
-        die("set: bad squelch (0-8): %s", value);
-      }
-      have |= HAVE_SQUELCH;
-    }
-    else
-    {
-      die("set: unknown key: %s", key);
-    }
-  }
-
-  if (have != HAVE_ALL)
-  {
-    if (read_group(fd, &cur) < 0)
-    {
-      die("set: the module can't report its current settings (AT+DMOREADGROUP), "
-        "so all of bandwidth, tx, rx, tx-tone, squelch and rx-tone must be given");
-    }
-    if (!(have & HAVE_BANDWIDTH))
+    if (!(r->have & HAVE(KEY_BANDWIDTH)))
     {
       g.bandwidth = cur.bandwidth;
     }
-    if (!(have & HAVE_TX))
+    if (!(r->have & HAVE(KEY_TX)))
     {
       g.tx = cur.tx;
     }
-    if (!(have & HAVE_RX))
+    if (!(r->have & HAVE(KEY_RX)))
     {
       g.rx = cur.rx;
     }
-    if (!(have & HAVE_TX_TONE))
+    if (!(r->have & HAVE(KEY_TX_TONE)))
     {
       memcpy(g.tx_tone, cur.tx_tone, sizeof(g.tx_tone));
     }
-    if (!(have & HAVE_SQUELCH))
+    if (!(r->have & HAVE(KEY_SQUELCH)))
     {
       g.squelch = cur.squelch;
     }
-    if (!(have & HAVE_RX_TONE))
+    if (!(r->have & HAVE(KEY_RX_TONE)))
     {
       memcpy(g.rx_tone, cur.rx_tone, sizeof(g.rx_tone));
     }
   }
 
-  write_group(fd, &g);
+  return write_group(fd, &g);
 }
 
-static void cmd_volume(int fd, int argc, char **argv)
+static int run_volume(int fd, const struct request *r)
 {
   char cmd[32];
-  int volume;
 
-  if (argc != 1 || parse_int(argv[0], 1, 8, &volume) < 0)
-  {
-    die("volume: expected a volume from 1 to 8");
-  }
-  snprintf(cmd, sizeof(cmd), "AT+DMOSETVOLUME=%d", volume);
-  set_command(fd, cmd, "+DMOSETVOLUME:");
+  snprintf(cmd, sizeof(cmd), "AT+DMOSETVOLUME=%d", r->volume);
+  return set_command(fd, cmd, "+DMOSETVOLUME:");
 }
 
-static void cmd_filter(int fd, int argc, char **argv)
+static int run_filter(int fd, const struct request *r)
 {
   char cmd[32];
-  int on[3];
 
-  if (argc != 3)
-  {
-    die("filter: expected three on/off values: emphasis, high-pass, low-pass");
-  }
-  for (int i = 0; i < 3; i++)
-  {
-    if ((on[i] = parse_on_off(argv[i])) < 0)
-    {
-      die("filter: expected on or off: %s", argv[i]);
-    }
-  }
   /* The module takes 0 for "filter enabled" and 1 for "bypass". */
-  snprintf(cmd, sizeof(cmd), "AT+SETFILTER=%d,%d,%d", !on[0], !on[1], !on[2]);
-  set_command(fd, cmd, "+DMOSETFILTER:");
+  snprintf(cmd, sizeof(cmd), "AT+SETFILTER=%d,%d,%d", !r->filter[0], !r->filter[1], !r->filter[2]);
+  return set_command(fd, cmd, "+DMOSETFILTER:");
 }
 
-static void cmd_tail(int fd, int argc, char **argv)
+static int run_tail(int fd, const struct request *r)
 {
   char cmd[32];
-  int on;
 
-  if (argc != 1 || (on = parse_on_off(argv[0])) < 0)
-  {
-    die("tail: expected on or off");
-  }
-  snprintf(cmd, sizeof(cmd), "AT+SETTAIL=%d", on);
-  set_command(fd, cmd, "+DMOSETTAIL:");
+  snprintf(cmd, sizeof(cmd), "AT+SETTAIL=%d", r->tail);
+  return set_command(fd, cmd, "+DMOSETTAIL:");
 }
 
-static void cmd_raw(int fd, int argc, char **argv)
+static int run_raw(int fd, const struct request *r)
 {
   char resp[LINE_MAX_LEN];
 
-  if (argc != 1)
+  if (transact(fd, r->raw, NULL, resp, sizeof(resp)) < 0)
   {
-    die("raw: expected one command");
-  }
-  if (transact(fd, argv[0], NULL, resp, sizeof(resp)) < 0)
-  {
-    die("%s: no response from module: %s", argv[0], strerror(errno));
+    return transact_error(r->raw);
   }
   printf("%s\n", resp);
+  return 0;
 }
 
-static void cmd_tones(int argc)
+static int run_tones(int fd, const struct request *r)
 {
-  if (argc != 0)
-  {
-    die("tones: too many arguments");
-  }
+  (void) fd;
+  (void) r;
 
   printf("CTCSS (Hz, code; the codes are the SA818's own numbering):\n");
-  for (int i = 0; i < CTCSS_COUNT; i++)
+  for (int i = 0; i < ARRAY_SIZE(ctcss_tones); i++)
   {
     printf("  %5d.%d  %04d\n", ctcss_tones[i] / 10, ctcss_tones[i] % 10, i + 1);
   }
 
   printf("\nDCS (add N for normal or I for inverted, e.g. 023N):\n");
-  for (int i = 0; i < DCS_COUNT; i++)
+  for (int i = 0; i < ARRAY_SIZE(dcs_codes); i++)
   {
     printf("%s%s", i % 13 == 0 ? "  " : " ", dcs_codes[i]);
-    if (i % 13 == 12 || i == DCS_COUNT - 1)
+    if (i % 13 == 12 || i == ARRAY_SIZE(dcs_codes) - 1)
     {
       printf("\n");
     }
   }
+  return 0;
 }
 
-static void cmd_info(int fd)
-{
-  struct group g;
+/* How a command uses the module. */
+enum access {
+  NO_MODULE,    /* doesn't open the serial port */
+  RAW_ACCESS,   /* opens the port, never sends AT+DMOCONNECT first */
+  CONNECTED,    /* sends AT+DMOCONNECT first, unless --skip-connect */
+};
 
-  cmd_version(fd, 1);
-  cmd_rssi(fd, 1);
-  if (read_group(fd, &g) == 0)
-  {
-    print_group(&g);
-  }
-}
+static const struct command {
+  const char *name;
+  enum access access;
+  /* NULL means the command takes no arguments */
+  int (*parse)(int argc, char **argv, struct request *r);
+  int (*run)(int fd, const struct request *r);
+} commands[] = {
+  { "connect", RAW_ACCESS, NULL, run_connect },
+  { "info", CONNECTED, NULL, run_info },
+  { "version", CONNECTED, NULL, run_version },
+  { "rssi", CONNECTED, NULL, run_rssi },
+  { "get", CONNECTED, parse_get, run_get },
+  { "set", CONNECTED, parse_set, run_set },
+  { "volume", CONNECTED, parse_volume, run_volume },
+  { "filter", CONNECTED, parse_filter, run_filter },
+  { "tail", CONNECTED, parse_tail, run_tail },
+  { "raw", RAW_ACCESS, parse_raw, run_raw },
+  { "tones", NO_MODULE, NULL, run_tones },
+};
 
-int main(int argc, char **argv)
+static int run(int argc, char **argv)
 {
   static const struct option options[] = {
     { "device", required_argument, NULL, 'd' },
@@ -974,16 +1157,11 @@ int main(int argc, char **argv)
     { NULL, 0, NULL, 0 },
   };
   const char *device = DEFAULT_DEVICE;
-  long baud = DEFAULT_BAUD;
-  const char *command;
-  int opt, fd;
-
-  if (argv[0] != NULL && argv[0][0] != '\0')
-  {
-    const char *slash = strrchr(argv[0], '/');
-
-    prog = slash ? slash + 1 : argv[0];
-  }
+  speed_t speed = B9600; /* the only rate the SA818 supports */
+  int skip_connect = 0;
+  const struct command *cmd = NULL;
+  struct request req;
+  int opt, fd, ret;
 
   while ((opt = getopt_long(argc, argv, "+d:b:t:vh?", options, NULL)) != -1)
   {
@@ -994,19 +1172,18 @@ int main(int argc, char **argv)
       break;
     case 'b':
       {
-        int b;
+        int baud;
 
-        if (parse_int(optarg, 1, 4000000, &b) < 0)
+        if (parse_int(optarg, 1, 4000000, &baud) < 0 || baud_to_speed(baud, &speed) < 0)
         {
-          die("bad baud rate: %s", optarg);
+          return error("unsupported baud rate: %s", optarg);
         }
-        baud = b;
         break;
       }
     case 't':
       if (parse_int(optarg, 1, 600000, &timeout_ms) < 0)
       {
-        die("bad timeout: %s", optarg);
+        return error("bad timeout: %s", optarg);
       }
       break;
     case 'v':
@@ -1026,98 +1203,82 @@ int main(int argc, char **argv)
         return 0;
       }
       usage(stderr);
-      return 2;
+      return -1;
     }
   }
 
   if (optind >= argc)
   {
     usage(stderr);
-    return 2;
+    return -1;
   }
-  command = argv[optind];
+  for (int i = 0; i < ARRAY_SIZE(commands); i++)
+  {
+    if (strcmp(argv[optind], commands[i].name) == 0)
+    {
+      cmd = &commands[i];
+    }
+  }
+  if (cmd == NULL)
+  {
+    error("unknown command: %s", argv[optind]);
+    usage(stderr);
+    return -1;
+  }
   argc -= optind + 1;
   argv += optind + 1;
 
-  if (strcmp(command, "connect") != 0
-    && strcmp(command, "info") != 0 && strcmp(command, "version") != 0
-    && strcmp(command, "rssi") != 0 && strcmp(command, "get") != 0
-    && strcmp(command, "set") != 0 && strcmp(command, "volume") != 0
-    && strcmp(command, "filter") != 0 && strcmp(command, "tail") != 0
-    && strcmp(command, "raw") != 0 && strcmp(command, "tones") != 0)
+  /* Check all arguments before touching the module. */
+  memset(&req, 0, sizeof(req));
+  if (cmd->parse == NULL && argc != 0)
   {
-    fprintf(stderr, "%s: unknown command: %s\n", prog, command);
-    usage(stderr);
-    return 2;
+    return error("%s: too many arguments", cmd->name);
   }
-  if ((strcmp(command, "connect") == 0
-    || strcmp(command, "info") == 0 || strcmp(command, "version") == 0
-    || strcmp(command, "rssi") == 0) && argc != 0)
+  if (cmd->parse != NULL && cmd->parse(argc, argv, &req) < 0)
   {
-    die("%s: too many arguments", command);
+    return -1;
   }
 
-  /* tones doesn't talk to the module */
-  if (strcmp(command, "tones") == 0)
+  if (cmd->access == NO_MODULE)
   {
-    cmd_tones(argc);
-    return 0;
+    return cmd->run(-1, &req);
   }
 
-  fd = open_port(device, baud);
-
-  if (strcmp(command, "raw") == 0)
+  if ((fd = open_port(device, speed)) < 0)
   {
-    cmd_raw(fd, argc, argv);
-    return 0;
+    return -1;
   }
-
-  /* The connect command always connects, even with --skip-connect. */
-  if (strcmp(command, "connect") == 0)
+  ret = 0;
+  if (cmd->access == CONNECTED && !skip_connect)
   {
-    connect(fd);
-    close(fd);
-    return 0;
+    ret = module_connect(fd);
   }
-
-  if (!skip_connect)
+  if (ret == 0)
   {
-    connect(fd);
+    ret = cmd->run(fd, &req);
   }
-
-  if (strcmp(command, "info") == 0)
-  {
-    cmd_info(fd);
-  }
-  else if (strcmp(command, "version") == 0)
-  {
-    cmd_version(fd, 0);
-  }
-  else if (strcmp(command, "rssi") == 0)
-  {
-    cmd_rssi(fd, 0);
-  }
-  else if (strcmp(command, "get") == 0)
-  {
-    cmd_get(fd, argc, argv);
-  }
-  else if (strcmp(command, "set") == 0)
-  {
-    cmd_set(fd, argc, argv);
-  }
-  else if (strcmp(command, "volume") == 0)
-  {
-    cmd_volume(fd, argc, argv);
-  }
-  else if (strcmp(command, "filter") == 0)
-  {
-    cmd_filter(fd, argc, argv);
-  }
-  else
-  {
-    cmd_tail(fd, argc, argv);
-  }
-
   close(fd);
-  return 0;
+  return ret;
+}
+
+int main(int argc, char **argv)
+{
+  int ret;
+
+  if (argv[0] != NULL && argv[0][0] != '\0')
+  {
+    const char *slash = strrchr(argv[0], '/');
+
+    prog = slash ? slash + 1 : argv[0];
+  }
+
+  ret = run(argc, argv);
+
+  if (fflush(stdout) == EOF || ferror(stdout))
+  {
+    error("can't write output: %s", strerror(errno));
+    ret = -1;
+  }
+
+  return ret < 0 ? 1 : 0;
 }

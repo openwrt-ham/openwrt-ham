@@ -1,5 +1,7 @@
 CFLAGS ?= -O2
-CFLAGS += -std=c99 -Wall -Wextra
+CFLAGS += -std=c99 -pedantic -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion \
+  -Wformat=2 -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wwrite-strings \
+  -Wundef -Wvla -Wswitch-enum -Wimplicit-fallthrough
 PREFIX ?= /usr
 
 all: sa818
