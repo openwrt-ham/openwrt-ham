@@ -1,0 +1,13 @@
+{
+  "admin/services/sa818": {
+    "title": "SA818",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "sa818/radios"
+    },
+    "depends": {
+      "acl": [ "luci-app-sa818" ]
+    }
+  }
+}

@@ -1,0 +1,147 @@
+#!/usr/bin/ucode
+//
+// Programs the SA818 modules configured in /etc/config/sa818, using sa818.
+// Called by /etc/init.d/sa818 (all radios) and by
+// /etc/hotplug.d/tty/50-sa818 (--tty: the radios on a port that appeared).
+//
+// Everything is logged with the tag sa818: logread -e sa818
+
+'use strict';
+
+import { cursor } from 'uci';
+import { open, popen, mkdir, stdout, stderr } from 'fs';
+import * as ports from 'sa818.ports';
+import * as radio from 'sa818.radio';
+
+// For the tests: SA818 is the sa818 binary to run, SA818_ROOT a directory
+// with a fake sys/, dev/ and proc/ (and var/lock/); it also turns off syslog.
+const SA818 = getenv('SA818') ?? 'sa818';
+const ROOT = getenv('SA818_ROOT') ?? '';
+const LOCK = ROOT + '/var/lock/sa818-apply.lock';
+
+function usage(out) {
+  out.write(`Usage: sa818-apply [-h] [-n] [-t TTY] [RADIO...]
+
+Programs the SA818 modules of the enabled radios in /etc/config/sa818, or
+only the given radios.
+
+  -n      Dry run: print the AT commands instead of sending them
+  -t TTY  Only the radios whose serial port is TTY (e.g. ttyUSB0)
+  -h      Show this help
+`);
+}
+
+let dry_run = false;
+let tty = null;
+let sections = [];
+
+for (let i = 0; i < length(ARGV); i++) {
+  let arg = ARGV[i];
+
+  if (arg == '-h' || arg == '--help') {
+    usage(stdout);
+    exit(0);
+  }
+  else if (arg == '-n' || arg == '--dry-run') {
+    dry_run = true;
+  }
+  else if (arg == '-t' || arg == '--tty') {
+    tty = ARGV[++i];
+    if (tty == null) {
+      usage(stderr);
+      exit(1);
+    }
+    tty = replace(tty, /^\/dev\//, '');
+  }
+  else if (substr(arg, 0, 1) == '-') {
+    usage(stderr);
+    exit(1);
+  }
+  else {
+    push(sections, arg);
+  }
+}
+
+function log(priority, message) {
+  warn('sa818-apply: ' + message + '\n');
+  if (!dry_run && ROOT == '')
+    system([ 'logger', '-t', 'sa818', '-p', 'daemon.' + priority, '--', message ]);
+}
+
+function shell_quote(s) {
+  return "'" + replace(s, "'", "'\\''") + "'";
+}
+
+// Runs sa818 and returns its exit code; the output is logged, or printed on
+// a dry run.
+function run_sa818(name, args) {
+  let cmd = join(' ', map([ SA818, ...args ], shell_quote)) + ' 2>&1';
+  let p = popen(cmd, 'r');
+
+  if (p == null) {
+    log('err', name + ': can\'t run ' + SA818);
+    return 1;
+  }
+
+  let output = p.read('all');
+  let rc = p.close();
+
+  for (let line in split(trim(output ?? ''), '\n')) {
+    if (line == '')
+      continue;
+    if (dry_run && rc == 0)
+      print(line, '\n');
+    else
+      log(rc == 0 ? 'info' : 'err', name + ': ' + line);
+  }
+
+  return rc;
+}
+
+// Init script and hotplug can run at the same time at boot
+let lock = null;
+if (!dry_run) {
+  mkdir(ROOT + '/var');
+  mkdir(ROOT + '/var/lock');
+  lock = open(LOCK, 'w');
+  if (lock == null || !lock.lock('x')) {
+    log('err', 'can\'t lock ' + LOCK);
+    exit(1);
+  }
+}
+
+let failed = false;
+let plan = radio.plan(cursor().get_all('sa818'), ports.list(ROOT), { sections, tty }, ROOT);
+
+for (let p in plan) {
+  if (p.error) {
+    log('err', p.name + ': ' + p.error);
+    failed = true;
+    continue;
+  }
+  if (p.skipped) {
+    log('info', p.name + ': ' + p.skipped);
+    continue;
+  }
+
+  if (dry_run)
+    print('# ', p.name, ': ', p.device, '\n');
+  else
+    log('info', p.name + ': programming the module on ' + p.device);
+
+  let ok = true;
+  for (let args in p.commands) {
+    if (run_sa818(p.name, [ '-d', p.device, ...(dry_run ? [ '--dry-run' ] : []), ...args ]) != 0) {
+      ok = false;
+      break;
+    }
+  }
+
+  if (!ok)
+    failed = true;
+  else if (!dry_run)
+    log('notice', p.name + ': done');
+}
+
+lock?.close();
+exit(failed ? 1 : 0);

@@ -1,0 +1,113 @@
+#!/usr/bin/ucode
+//
+// Lists the serial ports an SA818 module can be connected to, newest first.
+// Use "sa818 -d <device> info" to check whether a port has an SA818 behind it.
+
+'use strict';
+
+import { cursor } from 'uci';
+import { stdout, stderr } from 'fs';
+import * as ports from 'sa818.ports';
+import * as radio from 'sa818.radio';
+
+function usage(out) {
+  out.write(`Usage: sa818-scan [-h] [-j]
+
+Lists the serial ports an SA818 module can be connected to, newest first,
+with the values for the usb_port, usb_id and device options of a radio in
+/etc/config/sa818.
+
+  -j  JSON output
+  -h  Show this help
+`);
+}
+
+let json = false;
+
+for (let arg in ARGV) {
+  if (arg == '-h' || arg == '--help') {
+    usage(stdout);
+    exit(0);
+  }
+  else if (arg == '-j' || arg == '--json') {
+    json = true;
+  }
+  else {
+    usage(stderr);
+    exit(1);
+  }
+}
+
+function age(ctime, now) {
+  if (ctime == null)
+    return '-';
+
+  let s = now - ctime;
+  if (s < 0)
+    s = 0;
+  if (s < 60)
+    return s + ' s';
+  if (s < 3600)
+    return int(s / 60) + ' min';
+  if (s < 86400)
+    return int(s / 3600) + ' h ' + int(s % 3600 / 60) + ' min';
+  return int(s / 86400) + ' d ' + int(s % 86400 / 3600) + ' h';
+}
+
+// For the tests: a directory with a fake sys/, dev/ and proc/
+const ROOT = getenv('SA818_ROOT') ?? '';
+
+let list = ports.list(ROOT);
+let used_by = radio.port_radios(cursor().get_all('sa818'), list, ROOT);
+
+for (let p in list)
+  p.radios = used_by[p.device] ?? [];
+
+if (json) {
+  printf('%.J\n', list);
+  exit(0);
+}
+
+let now = time();
+let rows = [ [ 'DEVICE', 'AGE', 'USB_PORT', 'USB_ID', 'PRODUCT', 'NOTE' ] ];
+
+for (let p in list) {
+  let notes = [];
+
+  if (length(p.radios))
+    push(notes, 'radio ' + join(', ', p.radios));
+  if (p.console)
+    push(notes, 'console');
+  for (let u in p.in_use)
+    push(notes, 'in use by ' + (u.command ?? '?') + ' (' + u.pid + ')');
+
+  push(rows, [
+    p.device,
+    age(p.ctime, now),
+    p.usb_port ?? '-',
+    p.usb_id ?? '-',
+    p.product ?? '-',
+    length(notes) ? join('; ', notes) : '-',
+  ]);
+}
+
+function pad(s, width) {
+  while (length(s) < width)
+    s += ' ';
+  return s;
+}
+
+let widths = map(rows[0], () => 0);
+for (let row in rows) {
+  for (let i = 0; i < length(row); i++) {
+    if (length(row[i]) > widths[i])
+      widths[i] = length(row[i]);
+  }
+}
+
+for (let row in rows) {
+  let cells = [];
+  for (let i = 0; i < length(row); i++)
+    push(cells, i == length(row) - 1 ? row[i] : pad(row[i], widths[i]));
+  print(join('  ', cells), '\n');
+}

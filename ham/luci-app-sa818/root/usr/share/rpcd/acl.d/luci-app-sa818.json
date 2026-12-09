@@ -1,0 +1,17 @@
+{
+  "luci-app-sa818": {
+    "description": "Grant access for luci-app-sa818",
+    "read": {
+      "ubus": {
+        "luci.sa818": [ "scan", "tones" ]
+      },
+      "uci": [ "sa818" ]
+    },
+    "write": {
+      "ubus": {
+        "luci.sa818": [ "probe", "apply" ]
+      },
+      "uci": [ "sa818" ]
+    }
+  }
+}

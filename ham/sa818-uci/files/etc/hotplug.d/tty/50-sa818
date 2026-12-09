@@ -1,0 +1,16 @@
+# Sourced by hotplug-call. Programs the SA818 modules of the radios in
+# /etc/config/sa818 whose serial port just appeared. See sa818-apply.
+
+[ "$ACTION" = add ] || return 0
+
+# Virtual terminals can't have an SA818 behind them
+case "$DEVNAME" in
+  tty | tty[0-9]* | console | ptmx)
+    return 0
+    ;;
+esac
+
+grep -qsE "^config '?radio" /etc/config/sa818 || return 0
+/etc/init.d/sa818 enabled || return 0
+
+/usr/sbin/sa818-apply --tty "$DEVNAME"

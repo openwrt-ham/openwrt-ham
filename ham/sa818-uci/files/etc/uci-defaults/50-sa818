@@ -1,0 +1,4 @@
+#!/bin/sh
+# Create an empty /etc/config/sa818, so radios can be added with uci or LuCI.
+[ -e /etc/config/sa818 ] || touch /etc/config/sa818
+exit 0
