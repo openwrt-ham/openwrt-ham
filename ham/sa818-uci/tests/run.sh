@@ -5,8 +5,8 @@
 # Usage: tests/run.sh [-h]
 #
 # Needs ucode with the fs module; $UCODE overrides the ucode binary (the
-# package build uses the SDK's host ucode). The uci module is replaced by
-# tests/stub/uci.uc, so the host ucode doesn't need it.
+# package build uses the target's ucode, see ../run-target-tests.sh). The uci
+# module is replaced by tests/stub/uci.uc.
 
 usage() {
   cat <<USAGE

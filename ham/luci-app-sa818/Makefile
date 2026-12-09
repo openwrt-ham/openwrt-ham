@@ -11,12 +11,11 @@ LUCI_PKGARCH:=all
 
 PKG_LICENSE:=GPL-2.0-or-later
 
-# The tests run with the host ucode
-PKG_BUILD_DEPENDS:=ucode/host
+include $(CURDIR)/../tests.mk
 
 # Must be set before luci.mk, which calls BuildPackage.
 define Build/Compile/luci-app-sa818-tests
-	UCODE=$(STAGING_DIR_HOSTPKG)/bin/ucode ./tests/run.sh
+	$(call RunTargetTests,./tests/run.sh)
 endef
 Hooks/Compile/Post += Build/Compile/luci-app-sa818-tests
 

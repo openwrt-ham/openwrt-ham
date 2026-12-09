@@ -24,7 +24,7 @@ do
 done
 
 . "${SVXLINK_LIB:-/lib/functions/svxlink.sh}"
-. /usr/share/libubox/jshn.sh
+. "${SVXLINK_JSHN:-/usr/share/libubox/jshn.sh}"
 
 ROOT="$SVXLINK_ROOT"
 SOUNDS="$ROOT/usr/share/svxlink/sounds"

@@ -31,6 +31,13 @@ then
   exit 0
 fi
 
+# The tests need ucode's uci module
+if ! ucode -e 'import { cursor } from "uci";' > /dev/null 2>&1
+then
+  echo "tests: ucode has no uci module, skipping the luci-app-svxlink tests" >&2
+  exit 0
+fi
+
 if [ -z "$SVXLINK" ]
 then
   echo "tests: ../svxlink-uci/files not found, skipping the luci-app-svxlink tests" >&2
@@ -43,6 +50,15 @@ export SVXLINK_LIB="$SVXLINK/lib/functions/svxlink.sh"
 # install_sounds: a small fake voice archive, installed into a temp dir
 work="$(mktemp -d)"
 trap 'rm -rf "${work:?}"' EXIT
+
+# The scripts run with OpenWrt's sh (busybox ash). jshn.sh needs "export -n",
+# which e.g. dash doesn't have; then bash is used as sh.
+if ! sh -c 'export -n x' 2> /dev/null && command -v bash > /dev/null
+then
+  mkdir "$work/bin"
+  ln -s "$(command -v bash)" "$work/bin/sh"
+  PATH="$work/bin:$PATH"
+fi
 
 if command -v curl > /dev/null && command -v bzip2 > /dev/null
 then

@@ -5,7 +5,7 @@
 # tree and the uci stub.
 #
 # Needs ucode with the fs module; $UCODE overrides the ucode binary (the
-# package build uses the SDK's host ucode).
+# package build uses the target's ucode, see ../run-target-tests.sh).
 
 usage() {
   cat <<USAGE

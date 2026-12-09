@@ -6,10 +6,8 @@ PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-2.0-or-later
 
-# The tests run with the host ucode
-PKG_BUILD_DEPENDS:=ucode/host
-
 include $(INCLUDE_DIR)/package.mk
+include $(CURDIR)/../tests.mk
 
 define Package/sa818-uci
   SECTION:=ham
@@ -28,7 +26,7 @@ define Package/sa818-uci/description
 endef
 
 define Build/Compile
-	UCODE=$(STAGING_DIR_HOSTPKG)/bin/ucode ./tests/run.sh
+	$(call RunTargetTests,./tests/run.sh)
 endef
 
 define Package/sa818-uci/install

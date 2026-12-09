@@ -1,6 +1,5 @@
-// Stand-in for ucode's uci module in the tests (the host ucode is built
-// without it): cursor().get_all() returns the JSON in $SA818_TEST_CONFIG, in
-// the format of the real get_all().
+// Stand-in for ucode's uci module in the tests: cursor().get_all() returns
+// the JSON in $SA818_TEST_CONFIG, in the format of the real get_all().
 
 'use strict';
 

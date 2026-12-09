@@ -9,7 +9,11 @@ PKG_FILE_DEPENDS += $(CURDIR)/../version.mk
 
 PKG_LICENSE:=GPL-2.0-or-later
 
+# The tests also use the uci command
+PKG_BUILD_DEPENDS:=uci
+
 include $(INCLUDE_DIR)/package.mk
+include $(CURDIR)/../tests.mk
 
 define Package/svxlink-uci
   SECTION:=ham
@@ -30,7 +34,7 @@ define Package/svxlink-uci/description
 endef
 
 define Build/Compile
-	./tests/run.sh
+	$(call RunTargetTests,./tests/run.sh)
 endef
 
 define Package/svxlink-uci/install
