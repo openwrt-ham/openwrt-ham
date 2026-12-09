@@ -37,6 +37,7 @@
 
 static const char *prog = "sa818";
 static int verbose;
+static int dry_run;
 static int timeout_ms = DEFAULT_TIMEOUT_MS;
 
 /* The 38 CTCSS tones in module code order (code 1 = 67.0 Hz), in 0.1 Hz. */
@@ -47,19 +48,21 @@ static const int ctcss_tones[] = {
   1928, 2035, 2107, 2181, 2257, 2336, 2418, 2503,
 };
 
-/* The 104 standard DCS codes (octal). The module takes them as nnnN or nnnI. */
+/*
+ * The 83 DCS codes the module supports (octal), from the code table in the
+ * SA818S manual ("166 CDCSS": 83 codes, normal and inverted). The module
+ * takes them as nnnN or nnnI.
+ */
 static const char *const dcs_codes[] = {
-  "023", "025", "026", "031", "032", "036", "043", "047", "051", "053",
-  "054", "065", "071", "072", "073", "074", "114", "115", "116", "122",
-  "125", "131", "132", "134", "143", "145", "152", "155", "156", "162",
-  "165", "172", "174", "205", "212", "223", "225", "226", "243", "244",
-  "245", "246", "251", "252", "255", "261", "263", "265", "266", "271",
-  "274", "306", "311", "315", "325", "331", "332", "343", "346", "351",
-  "356", "364", "365", "371", "411", "412", "413", "423", "431", "432",
-  "445", "446", "452", "454", "455", "462", "464", "465", "466", "503",
-  "506", "516", "523", "526", "532", "546", "565", "606", "612", "624",
-  "627", "631", "632", "654", "662", "664", "703", "712", "723", "731",
-  "732", "734", "743", "754",
+  "023", "025", "026", "031", "032", "043", "047", "051", "054", "065",
+  "071", "072", "073", "074", "114", "115", "116", "125", "131", "132",
+  "134", "143", "152", "155", "156", "162", "165", "172", "174", "205",
+  "223", "226", "243", "244", "245", "251", "261", "263", "265", "271",
+  "306", "311", "315", "331", "343", "346", "351", "364", "365", "371",
+  "411", "412", "413", "423", "431", "432", "445", "464", "465", "466",
+  "503", "506", "516", "532", "546", "565", "606", "612", "624", "627",
+  "631", "632", "654", "662", "664", "703", "712", "723", "731", "732",
+  "734", "743", "754",
 };
 
 static const struct {
@@ -139,7 +142,9 @@ static void usage(FILE *f)
     "  -b, --baud RATE     baud rate (default 9600, the only rate the SA818 supports)\n"
     "  -t, --timeout MS    response timeout in milliseconds (default %d)\n"
     "  -v, --verbose       print the serial traffic to stderr\n"
-    "      --skip-connect  don't send AT+DMOCONNECT before the command\n"
+    "  -n, --dry-run       print the AT commands instead of sending them; only\n"
+    "                      for commands that don't need a response from the module\n"
+    "  -C, --no-connect    don't send AT+DMOCONNECT before the command\n"
     "  -h, --help          show this help\n"
     "\n"
     "Commands:\n"
@@ -632,11 +637,21 @@ static int write_all(int fd, const char *buf, size_t len)
  * ETIMEDOUT if the module doesn't answer, ENOTSUP if it answers +DMOERROR (it
  * does that for commands it doesn't know), or another errno value on errors.
  * Doesn't print errors.
+ *
+ * With --dry-run the command is printed to stdout instead, and the response is
+ * "<expect>0" (success for setting commands), or empty if expect is NULL.
  */
 static int transact(int fd, const char *cmd, const char *expect, char *resp, size_t size)
 {
   long deadline;
   int ret;
+
+  if (dry_run)
+  {
+    printf("%s\n", cmd);
+    snprintf(resp, size, "%s%s", expect ? expect : "", expect ? "0" : "");
+    return 0;
+  }
 
   if (verbose)
   {
@@ -890,6 +905,11 @@ static int parse_set(int argc, char **argv, struct request *r)
       return error("set: unknown key: %.*s", (int) len, arg);
     }
   }
+  if (dry_run && r->have != HAVE_ALL)
+  {
+    return error("set: --dry-run can't read the current settings, "
+      "so all of bandwidth, tx, rx, tx-tone, squelch and rx-tone must be given");
+  }
   return 0;
 }
 
@@ -1117,7 +1137,10 @@ static int run_raw(int fd, const struct request *r)
   {
     return transact_error(r->raw, ret);
   }
-  printf("%s\n", resp);
+  if (!dry_run)
+  {
+    printf("%s\n", resp);
+  }
   return 0;
 }
 
@@ -1148,7 +1171,7 @@ static int run_tones(int fd, const struct request *r)
 enum access {
   NO_MODULE,    /* doesn't open the serial port */
   RAW_ACCESS,   /* opens the port, never sends AT+DMOCONNECT first */
-  CONNECTED,    /* sends AT+DMOCONNECT first, unless --skip-connect */
+  CONNECTED,    /* sends AT+DMOCONNECT first, unless --no-connect */
 };
 
 static const struct command {
@@ -1157,18 +1180,20 @@ static const struct command {
   /* NULL means the command takes no arguments */
   int (*parse)(int argc, char **argv, struct request *r);
   int (*run)(int fd, const struct request *r);
+  /* works with --dry-run, i.e. doesn't need data from the module */
+  int dry_run_ok;
 } commands[] = {
-  { "connect", RAW_ACCESS, NULL, run_connect },
-  { "info", CONNECTED, NULL, run_info },
-  { "version", CONNECTED, NULL, run_version },
-  { "rssi", CONNECTED, NULL, run_rssi },
-  { "get", CONNECTED, parse_get, run_get },
-  { "set", CONNECTED, parse_set, run_set },
-  { "volume", CONNECTED, parse_volume, run_volume },
-  { "filter", CONNECTED, parse_filter, run_filter },
-  { "tail", CONNECTED, parse_tail, run_tail },
-  { "raw", RAW_ACCESS, parse_raw, run_raw },
-  { "tones", NO_MODULE, NULL, run_tones },
+  { "connect", RAW_ACCESS, NULL, run_connect, 1 },
+  { "info", CONNECTED, NULL, run_info, 0 },
+  { "version", CONNECTED, NULL, run_version, 0 },
+  { "rssi", CONNECTED, NULL, run_rssi, 0 },
+  { "get", CONNECTED, parse_get, run_get, 0 },
+  { "set", CONNECTED, parse_set, run_set, 1 },
+  { "volume", CONNECTED, parse_volume, run_volume, 1 },
+  { "filter", CONNECTED, parse_filter, run_filter, 1 },
+  { "tail", CONNECTED, parse_tail, run_tail, 1 },
+  { "raw", RAW_ACCESS, parse_raw, run_raw, 1 },
+  { "tones", NO_MODULE, NULL, run_tones, 1 },
 };
 
 static int run(int argc, char **argv)
@@ -1178,18 +1203,19 @@ static int run(int argc, char **argv)
     { "baud", required_argument, NULL, 'b' },
     { "timeout", required_argument, NULL, 't' },
     { "verbose", no_argument, NULL, 'v' },
-    { "skip-connect", no_argument, NULL, 'C' },
+    { "no-connect", no_argument, NULL, 'C' },
+    { "dry-run", no_argument, NULL, 'n' },
     { "help", no_argument, NULL, 'h' },
     { NULL, 0, NULL, 0 },
   };
   const char *device = DEFAULT_DEVICE;
   speed_t speed = B9600; /* the only rate the SA818 supports */
-  int skip_connect = 0;
+  int no_connect = 0;
   const struct command *cmd = NULL;
   struct request req;
   int opt, fd, ret;
 
-  while ((opt = getopt_long(argc, argv, "+d:b:t:vh?", options, NULL)) != -1)
+  while ((opt = getopt_long(argc, argv, "+d:b:t:vnCh?", options, NULL)) != -1)
   {
     switch (opt)
     {
@@ -1216,7 +1242,10 @@ static int run(int argc, char **argv)
       verbose = 1;
       break;
     case 'C':
-      skip_connect = 1;
+      no_connect = 1;
+      break;
+    case 'n':
+      dry_run = 1;
       break;
     case 'h':
       usage(stdout);
@@ -1265,17 +1294,26 @@ static int run(int argc, char **argv)
     return -1;
   }
 
+  if (dry_run && !cmd->dry_run_ok)
+  {
+    return error("%s: not possible with --dry-run, it needs the module's response", cmd->name);
+  }
+
   if (cmd->access == NO_MODULE)
   {
     return cmd->run(-1, &req);
   }
 
-  if (open_port(device, speed, &fd))
+  if (dry_run)
+  {
+    fd = -1;
+  }
+  else if (open_port(device, speed, &fd))
   {
     return -1;
   }
   ret = 0;
-  if (cmd->access == CONNECTED && !skip_connect)
+  if (cmd->access == CONNECTED && !no_connect)
   {
     ret = module_connect(fd);
   }
@@ -1283,7 +1321,10 @@ static int run(int argc, char **argv)
   {
     ret = cmd->run(fd, &req);
   }
-  close(fd);
+  if (fd >= 0)
+  {
+    close(fd);
+  }
   return ret;
 }
 
