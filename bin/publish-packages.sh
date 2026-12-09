@@ -22,7 +22,7 @@ key they have installed.
   -f      replace a published key with a different one
   -h      show this help
 
-SITE defaults to openwrt-ham.github.io in the repository.
+SITE defaults to openwrt-ham.github.io next to the repository.
 EOF
 }
 
@@ -50,7 +50,7 @@ shift $((OPTIND - 1))
   usage >&2
   exit 1
 }
-site="${1:-$repo/openwrt-ham.github.io}"
+site="${1:-$(dirname "$repo")/openwrt-ham.github.io}"
 
 [ -f "$sdk/include/version.mk" ] && [ -f "$sdk/.config" ] || die "$sdk is not a configured OpenWrt SDK"
 [ -d "$site/.git" ] || die "$site is not a git repository"
