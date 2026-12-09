@@ -749,18 +749,15 @@ return baseclass.extend({
       var info = parseSysinfo(reply);
 
       function table(headers, rows) {
-        if (!rows.length)
-          return E('p', {}, E('em', {}, _('None')));
+        var t = new ui.Table(headers, { sortable: false });
 
-        return E('table', { 'class': 'table' }, [
-          E('tr', { 'class': 'tr table-titles' }, headers.map(function(h) {
-            return E('th', { 'class': 'th' }, h);
-          }))
-        ].concat(rows.map(function(row) {
-          return E('tr', { 'class': 'tr' }, row.map(function(cell) {
-            return E('td', { 'class': 'td' }, [ document.createTextNode(cell || '') ]);
-          }));
-        })));
+        t.update(rows.map(function(row) {
+          return row.map(function(cell) {
+            return document.createTextNode(cell || '');
+          });
+        }), E('em', {}, _('None')));
+
+        return t.render();
       }
 
       ui.showModal(_('Detected hardware'), [

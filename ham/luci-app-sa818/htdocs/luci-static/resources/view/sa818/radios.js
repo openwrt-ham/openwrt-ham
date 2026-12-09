@@ -226,10 +226,10 @@ return view.extend({
       });
 
       return [
-        p.device,
-        p.ctime != null ? _('%s ago').format(age(scan.now - p.ctime)) : '',
+        document.createTextNode(p.device),
+        document.createTextNode(p.ctime != null ? _('%s ago').format(age(scan.now - p.ctime)) : ''),
         E('div', {}, portInfo(p)),
-        notes.join('; '),
+        document.createTextNode(notes.join('; ')),
         E('div', {}, p.console ? [] : [
           E('button', {
             'class': 'btn cbi-button-action',
