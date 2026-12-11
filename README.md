@@ -42,6 +42,10 @@ OpenWrt already has the general parts, maintained by a large project:
   so cheap, low-power hardware is enough.
 - **Networking built in:** Wi-Fi, VPN (WireGuard), LTE modems and failover
   between uplinks, useful at remote sites.
+- **Basic services built in:** time synchronization (NTP), DHCP, DNS and
+  SSH, configured from the web interface like everything else. Accurate time
+  matters for logs and digital modes, and the device can serve it to the
+  rest of the station.
 - **Security updates** for the base system, from a large project.
 
 This project builds on that. The radio software comes as ordinary OpenWrt
