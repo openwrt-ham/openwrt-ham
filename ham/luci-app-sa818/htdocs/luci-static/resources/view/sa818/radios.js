@@ -6,7 +6,7 @@
 'require ui';
 
 // One page with a tab per radio section of /etc/config/sa818, and a first
-// tab, sa818, with the serial port scan.
+// tab, Overview, with the serial port scan.
 
 var CONFIG = 'sa818';
 
@@ -151,7 +151,7 @@ var RadioSection = form.NamedSection.extend({
   }
 });
 
-// The sa818 tab: not a UCI section, only the serial port scan
+// The Overview tab: not a UCI section, only the serial port scan
 var ToolsSection = form.AbstractSection.extend({
   __init__: function(map, view) {
     this.super('__init__', [ map, '_tools' ]);
@@ -178,8 +178,8 @@ var ToolsSection = form.AbstractSection.extend({
 
     return Promise.resolve(E('div', {
       'class': 'cbi-section',
-      'data-tab': 'sa818',
-      'data-tab-title': 'sa818'
+      'data-tab': '_overview',
+      'data-tab-title': _('Overview')
     }, [
       E('h3', {}, _('Serial ports')),
       E('div', { 'class': 'cbi-section-descr' },
@@ -234,15 +234,30 @@ return view.extend({
           E('button', {
             'class': 'btn cbi-button-action',
             'click': ui.createHandlerFn(self, function() { return self.probePort(p); })
-          }, _('Probe')),
-          p.radios.length ? '' : ' ',
-          p.radios.length ? '' : E('button', {
+          }, _('Probe'))
+        ].concat(p.radios.length ? p.radios.map(function(sid) {
+          return E('button', {
+            'class': 'btn cbi-button-edit',
+            'click': function() { self.editRadio(sid); }
+          }, p.radios.length > 1 ? _('Edit %s').format(sid) : _('Edit'));
+        }) : [
+          E('button', {
             'class': 'btn cbi-button-add',
             'click': ui.createHandlerFn(self, function() { return self.addRadio(p); })
           }, _('Add radio'))
-        ])
+        ]))
       ];
     }), E('em', {}, _('No serial ports found')));
+  },
+
+  // Switches to the tab of radio sid
+  editRadio: function(sid) {
+    var link = document.querySelector('.cbi-tabmenu > li[data-tab="%s"] > a'.format(sid));
+
+    if (link) {
+      link.click();
+      window.scrollTo(0, 0);
+    }
   },
 
   probePort: function(p) {

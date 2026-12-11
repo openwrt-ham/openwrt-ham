@@ -27,7 +27,7 @@ This installs `sa818-uci` and `sa818` too.
 
 ## Getting started
 
-Open *Services → SA818* in LuCI. The *sa818* tab lists the serial ports,
+Open *Services → SA818* in LuCI. The *Overview* tab lists the serial ports,
 the most recently connected first:
 
 1. *Probe* a port to check that an SA818 answers.
