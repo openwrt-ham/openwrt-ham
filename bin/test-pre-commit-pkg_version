@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# Tests bin/pre-commit-pkg_version in a temporary git repository with two
+# packages, ham/a and ham/b. See pkg_release_update.md.
+
+set -uo pipefail
+
+hook="$(cd "$(dirname "$0")" && pwd)/pre-commit-pkg_version"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+failed=0
+passed=0
+
+# check <name> <expected> <actual>
+check() {
+  if [[ $2 == "$3" ]]
+  then
+    passed=$((passed + 1))
+  else
+    echo "FAIL $1: expected [$2], got [$3]"
+    failed=$((failed + 1))
+  fi
+}
+
+# release <rev> <pkg>: PKG_RELEASE of the package in <rev>, or in the working
+# tree when <rev> is empty
+release() {
+  if [[ -z $1 ]]
+  then
+    sed -n 's/^PKG_RELEASE:=//p' "ham/$2/Makefile"
+  else
+    git show "$1:ham/$2/Makefile" | sed -n 's/^PKG_RELEASE:=//p'
+  fi
+}
+
+makefile() {
+  printf 'include $(TOPDIR)/rules.mk\n\nPKG_NAME:=%s\nPKG_VERSION:=%s\nPKG_RELEASE:=%s\n' "$1" "$2" "$3"
+}
+
+commit() {
+  git commit -q -m "$1" > /dev/null
+}
+
+cd "$work"
+git init -q .
+git config user.name Test
+git config user.email test@example.com
+git config commit.gpgsign false
+mkdir -p ham/a ham/b
+makefile a 1.0 1 > ham/a/Makefile
+makefile b 2.0 1 > ham/b/Makefile
+echo a > ham/a/file
+echo b > ham/b/file
+ln -s "$hook" .git/hooks/pre-commit
+git add -A
+commit "first commit"
+check "first commit: untouched" 1 "$(release HEAD a)"
+
+# A change in a package bumps it, the other one stays
+echo a2 > ham/a/file
+git add ham/a/file
+commit "change a"
+check "change a: a committed" 2 "$(release HEAD a)"
+check "change a: a in the working tree" 2 "$(release "" a)"
+check "change a: b" 1 "$(release HEAD b)"
+check "change a: clean working tree" "" "$(git status --porcelain)"
+
+# A release set by hand is replaced
+sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=7/' ham/a/Makefile
+echo a3 > ham/a/file
+git add ham/a
+commit "set by hand"
+check "set by hand: committed" 3 "$(release HEAD a)"
+check "set by hand: working tree" 3 "$(release "" a)"
+
+# A new version starts at 1
+sed -i 's/^PKG_VERSION:=.*/PKG_VERSION:=1.1/' ham/a/Makefile
+git add ham/a/Makefile
+commit "new version"
+check "new version: committed" 1 "$(release HEAD a)"
+check "new version: working tree" 1 "$(release "" a)"
+
+# Other changes in the Makefile stay as they are
+echo '# staged' >> ham/a/Makefile
+git add ham/a/Makefile
+echo '# unstaged' >> ham/a/Makefile
+commit "other changes"
+check "other changes: committed" 2 "$(release HEAD a)"
+check "other changes: staged line committed" 1 "$(git show HEAD:ham/a/Makefile | grep -c '^# staged$')"
+check "other changes: unstaged line not committed" 0 "$(git show HEAD:ham/a/Makefile | grep -c '^# unstaged$')"
+check "other changes: unstaged line kept" 1 "$(grep -c '^# unstaged$' ham/a/Makefile)"
+check "other changes: working tree" 2 "$(release "" a)"
+sed -i '/^# unstaged$/d' ham/a/Makefile
+
+# Amending bumps again, unless the hook is skipped
+echo a4 > ham/a/file
+git add ham/a/file
+git commit -q --amend -m "amended" > /dev/null
+check "amend: committed" 3 "$(release HEAD a)"
+check "amend: working tree" 3 "$(release "" a)"
+git commit -q --amend --no-verify -m "amended again" > /dev/null
+check "amend --no-verify" 3 "$(release HEAD a)"
+
+# Changes outside packages bump nothing
+echo x > ham/tests.mk
+git add ham/tests.mk
+commit "outside packages"
+check "outside packages: a" 3 "$(release HEAD a)"
+check "outside packages: b" 1 "$(release HEAD b)"
+
+# A new package keeps its release
+mkdir ham/c
+makefile c 1.0 1 > ham/c/Makefile
+git add ham/c
+commit "new package"
+check "new package" 1 "$(release HEAD c)"
+
+# Disabled by the environment variable
+echo b2 > ham/b/file
+git add ham/b/file
+OPENWRT_HAM_NO_RELEASE_BUMP=1 git commit -q -m "disabled" > /dev/null
+check "disabled" 1 "$(release HEAD b)"
+
+# Not active during a rebase
+mkdir .git/rebase-merge
+echo b3 > ham/b/file
+git add ham/b/file
+commit "during rebase"
+check "during rebase" 1 "$(release HEAD b)"
+rmdir .git/rebase-merge
+
+echo "pre-commit-pkg_version tests: $passed passed, $failed failed"
+[[ $failed == 0 ]]

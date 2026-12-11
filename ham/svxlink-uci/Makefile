@@ -1,11 +1,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=svxlink-uci
-include $(CURDIR)/../version.mk
 
-PKG_VERSION:=$(SVXLINK_VERSION)
-PKG_RELEASE:=$(SVXLINK_RELEASE)
-PKG_FILE_DEPENDS += $(CURDIR)/../version.mk
+PKG_VERSION:=26.05.2
+PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-2.0-or-later
 
@@ -21,7 +19,7 @@ define Package/svxlink-uci
   TITLE:=UCI configuration, init script and tools for SvxLink
   DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +jshn
   # Runtime-only dependency: building this package must not build svxlink
-  EXTRA_DEPENDS:=svxlink (=$(SVXLINK_VERSION)-r$(SVXLINK_RELEASE))
+  EXTRA_DEPENDS:=svxlink (>=26.05.2)
   PKGARCH:=all
 endef
 

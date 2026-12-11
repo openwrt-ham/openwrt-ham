@@ -1,16 +1,13 @@
 include $(TOPDIR)/rules.mk
 
-include $(CURDIR)/../version.mk
-
-PKG_VERSION:=$(SVXLINK_VERSION)
-PKG_RELEASE:=$(SVXLINK_RELEASE)
-PKG_FILE_DEPENDS += $(CURDIR)/../version.mk
+PKG_VERSION:=26.05.2
+PKG_RELEASE:=1
 
 LUCI_TITLE:=LuCI support for SvxLink
 LUCI_DEPENDS:=+luci-base
 # Runtime-only dependency: avoids building svxlink (and alsa/kernel) first.
-# The rpcd plugin uses svxlink-uci's generator, so it must be the same release.
-LUCI_EXTRA_DEPENDS:=svxlink-uci (=$(SVXLINK_VERSION)-r$(SVXLINK_RELEASE))
+# The rpcd plugin uses svxlink-uci's generator.
+LUCI_EXTRA_DEPENDS:=svxlink-uci (>=26.05.2)
 LUCI_PKGARCH:=all
 
 PKG_LICENSE:=GPL-2.0-or-later

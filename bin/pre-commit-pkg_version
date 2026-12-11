@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+#
+# Git pre-commit hook: gives each commit that changes a package in ham/ a new
+# PKG_RELEASE. See pkg_release_update.md. Install it with
+#
+#   ln -s ../../bin/pre-commit-pkg_version .git/hooks/pre-commit
+
+set -euo pipefail
+
+if [[ ${OPENWRT_HAM_NO_RELEASE_BUMP:-} == 1 ]]
+then
+  exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+git_dir="$(git rev-parse --git-dir)"
+
+for state in rebase-merge rebase-apply CHERRY_PICK_HEAD REVERT_HEAD MERGE_HEAD
+do
+  if [[ -e $git_dir/$state ]]
+  then
+    exit 0
+  fi
+done
+
+base=HEAD
+
+# The first commit has no base
+if ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null
+then
+  exit 0
+fi
+
+# value <name> <Makefile content>: the value of "<name>:=<value>"
+value() {
+  sed -n "s/^$1:=//p" <<< "$2" | head -n 1
+}
+
+mapfile -t packages < <(git diff --cached --name-only "$base" -- ham/ |
+  sed -n 's|^ham/\([^/]*\)/.*|\1|p' | sort -u)
+
+for pkg in "${packages[@]}"
+do
+  makefile="ham/$pkg/Makefile"
+
+  staged="$(git show ":$makefile" 2> /dev/null)" || continue
+  previous="$(git show "$base:$makefile" 2> /dev/null)" || continue
+
+  release="$(value PKG_RELEASE "$staged")"
+  base_release="$(value PKG_RELEASE "$previous")"
+  if ! [[ $release =~ ^[0-9]+$ && $base_release =~ ^[0-9]+$ ]]
+  then
+    continue
+  fi
+
+  if [[ $(value PKG_VERSION "$staged") != "$(value PKG_VERSION "$previous")" ]]
+  then
+    new=1
+  else
+    new=$((base_release + 1))
+  fi
+
+  if [[ $release != "$new" ]]
+  then
+    mode="$(git ls-files --stage -- "$makefile" | cut -d ' ' -f 1)"
+    blob="$(git cat-file blob ":$makefile" |
+      sed "s/^PKG_RELEASE:=[0-9]*\$/PKG_RELEASE:=$new/" | git hash-object -w --stdin)"
+    git update-index --cacheinfo "$mode,$blob,$makefile"
+    echo "$pkg: PKG_RELEASE $release -> $new"
+  fi
+
+  if [[ -f $makefile ]] && [[ $(value PKG_RELEASE "$(< "$makefile")") != "$new" ]]
+  then
+    sed -i "s/^PKG_RELEASE:=[0-9]*\$/PKG_RELEASE:=$new/" "$makefile"
+  fi
+done
