@@ -11,14 +11,14 @@ return view.extend({
   render: function() {
     var m, s, o;
 
-    m = new form.Map(common.CONFIG, null,
-      _('Configuration of the SvxLink amateur radio repeater software.'));
+    m = new form.Map(common.CONFIG);
 
     // All three sections edit the same UCI section, general
 
     // --- General ---
 
-    s = m.section(form.NamedSection, 'general', 'svxlink', _('General'));
+    s = m.section(form.NamedSection, 'general', 'svxlink', _('General'),
+      _('Configuration of the SvxLink amateur radio repeater software.'));
     s.addremove = false;
 
     o = s.option(form.Flag, 'enabled', _('Enabled'), _('Start SvxLink.'));

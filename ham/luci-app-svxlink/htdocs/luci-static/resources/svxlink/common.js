@@ -186,31 +186,21 @@ return baseclass.extend({
   },
 
   // Render a map. The page title goes above the tab row. The elements in
-  // <top> and the manual mode note go above the map, outside of it, so they
-  // survive the map re-rendering itself after saving.
+  // The title, the manual mode note and <top> go above the map, outside of
+  // it, so they survive the map re-rendering itself after saving. The title
+  // is the same element form.Map renders for its title.
   render: function(map, isGeneral, top) {
     var managed = this.isManaged();
-    var tabmenu = document.querySelector('#tabmenu');
-
-    if (tabmenu) {
-      if (!document.querySelector('#svxlink-title'))
-        tabmenu.parentNode.insertBefore(
-          E('h2', { 'id': 'svxlink-title', 'name': 'content' }, _('SvxLink')), tabmenu);
-    }
-    else {
-      // Theme without a tab row in the page template
-      map.title = _('SvxLink');
-    }
 
     return map.render().then(function(mapEl) {
       return E('div', { 'class': 'svxlink-page' }, [
+        E('h2', { 'name': 'content' }, _('SvxLink')),
         // Themes that draw a line between rows skip it on the last row, but
         // count rows hidden by depends(). Skip it when no visible row follows.
         E('style', {}, '.svxlink-page .cbi-value:not(:has(~ .cbi-value:not(.hidden))) { border-bottom: 0 }'),
-        (!managed && !isGeneral) ? E('div', { 'class': 'alert-message notice' }, [
+        (!managed && !isGeneral) ? E('div', { 'class': 'alert-message notice' },
           _('SvxLink is in <em>manual</em> mode and uses <code>/etc/svxlink/svxlink.conf</code>. ' +
-            'These settings are only used in <em>managed</em> mode, see the SvxLink tab.')
-        ]) : '',
+            'These settings are only used in <em>managed</em> mode.')) : '',
         top || '',
         mapEl
       ]);
