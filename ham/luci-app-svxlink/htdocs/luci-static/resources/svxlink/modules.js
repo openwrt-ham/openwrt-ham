@@ -1,5 +1,5 @@
 'use strict';
-'require view';
+'require baseclass';
 'require svxlink.common as common';
 
 // The module types, by svxlink NAME, with the defaults of a new module from
@@ -142,11 +142,7 @@ var FIELDS = [
   { block: 'settings', name: 'SPOOL_DIR', title: _('Spool directory'), for: [ 'PropagationMonitor' ] }
 ];
 
-return view.extend({
-  load: function() {
-    return common.load();
-  },
-
+return baseclass.extend({
   render: function(data) {
     return common.page(data, {
       type: 'module',

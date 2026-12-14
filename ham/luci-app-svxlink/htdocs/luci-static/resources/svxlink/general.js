@@ -1,13 +1,9 @@
 'use strict';
-'require view';
+'require baseclass';
 'require form';
 'require svxlink.common as common';
 
-return view.extend({
-  load: function() {
-    return common.load();
-  },
-
+return baseclass.extend({
   render: function() {
     var m, s, o;
 

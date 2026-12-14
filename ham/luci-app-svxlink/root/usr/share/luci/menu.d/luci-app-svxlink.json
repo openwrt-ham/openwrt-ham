@@ -2,65 +2,12 @@
   "admin/services/svxlink": {
     "title": "SvxLink",
     "action": {
-      "type": "firstchild"
+      "type": "view",
+      "path": "svxlink/svxlink"
     },
     "depends": {
       "acl": [ "luci-app-svxlink" ],
       "uci": { "svxlink": true }
-    }
-  },
-
-  "admin/services/svxlink/general": {
-    "title": "SvxLink",
-    "order": 10,
-    "action": {
-      "type": "view",
-      "path": "svxlink/general"
-    }
-  },
-
-  "admin/services/svxlink/global": {
-    "title": "Global",
-    "order": 20,
-    "action": {
-      "type": "view",
-      "path": "svxlink/global"
-    }
-  },
-
-  "admin/services/svxlink/logics": {
-    "title": "Logics",
-    "order": 30,
-    "action": {
-      "type": "view",
-      "path": "svxlink/logics"
-    }
-  },
-
-  "admin/services/svxlink/modules": {
-    "title": "Modules",
-    "order": 35,
-    "action": {
-      "type": "view",
-      "path": "svxlink/modules"
-    }
-  },
-
-  "admin/services/svxlink/receivers": {
-    "title": "Receivers",
-    "order": 40,
-    "action": {
-      "type": "view",
-      "path": "svxlink/receivers"
-    }
-  },
-
-  "admin/services/svxlink/transmitters": {
-    "title": "Transmitters",
-    "order": 50,
-    "action": {
-      "type": "view",
-      "path": "svxlink/transmitters"
     }
   }
 }

@@ -1,5 +1,5 @@
 'use strict';
-'require view';
+'require baseclass';
 'require uci';
 'require svxlink.common as common';
 
@@ -32,11 +32,7 @@ var FIELDS = [
   { block: 'advanced', name: 'LOGIC_CORE_PATH', title: _('Logic core path'), placeholder: '/usr/lib/svxlink' }
 ];
 
-return view.extend({
-  load: function() {
-    return common.load();
-  },
-
+return baseclass.extend({
   render: function(data) {
     return common.page(data, {
       section: 'GLOBAL',

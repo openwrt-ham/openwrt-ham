@@ -1,5 +1,5 @@
 'use strict';
-'require view';
+'require baseclass';
 'require svxlink.common as common';
 
 var PTT_TYPES = [
@@ -96,11 +96,7 @@ var FIELDS = [
     description: _('dB relative to a full scale sine wave. Default -15.') }
 ];
 
-return view.extend({
-  load: function() {
-    return common.load();
-  },
-
+return baseclass.extend({
   render: function(data) {
     return common.page(data, {
       type: 'tx',

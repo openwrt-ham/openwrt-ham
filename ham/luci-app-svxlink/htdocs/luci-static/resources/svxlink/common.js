@@ -4,6 +4,7 @@
 'require rpc';
 'require uci';
 'require ui';
+'require dom';
 
 // Shared code for the luci-app-svxlink views:
 //   'require svxlink.common as common'
@@ -149,6 +150,14 @@ function keepCurrentValue(o) {
   };
 }
 
+// Save the unsaved changes of all forms on the page (one per tab), e.g.
+// before reloading it
+function saveAll() {
+  return Promise.all(Array.prototype.map.call(document.querySelectorAll('.cbi-map'), function(map) {
+    return dom.callClassMethod(map, 'save', null, true);
+  }));
+}
+
 function removeReferences(section_id) {
   var name = iniName(section_id);
 
@@ -185,16 +194,14 @@ return baseclass.extend({
     return uci.get(CONFIG, 'general', 'mode') == 'managed';
   },
 
-  // Render a map. The page title goes above the tab row. The elements in
-  // The title, the manual mode note and <top> go above the map, outside of
-  // it, so they survive the map re-rendering itself after saving. The title
-  // is the same element form.Map renders for its title.
+  // Render a map as the content of a tab. <top> and the manual mode note go
+  // above the map, outside of it, so they survive the map re-rendering itself
+  // after saving.
   render: function(map, isGeneral, top) {
     var managed = this.isManaged();
 
     return map.render().then(function(mapEl) {
       return E('div', { 'class': 'svxlink-page' }, [
-        E('h2', { 'name': 'content' }, _('SvxLink')),
         // Themes that draw a line between rows skip it on the last row, but
         // count rows hidden by depends(). Skip it when no visible row follows.
         E('style', {}, '.svxlink-page .cbi-value:not(:has(~ .cbi-value:not(.hidden))) { border-bottom: 0 }'),
@@ -533,9 +540,9 @@ return baseclass.extend({
         return;
       }
 
-      // Keep the form's unsaved changes, then add the section. The page is
+      // Keep the forms' unsaved changes, then add the section. The page is
       // reloaded to get a tab for it; LuCI keeps the unsaved changes.
-      return m.save(null, true).then(function() {
+      return saveAll().then(function() {
         uci.add(CONFIG, type, name);
         Object.keys(defaults).forEach(function(k) {
           uci.set(CONFIG, name, k, defaults[k]);
@@ -567,7 +574,7 @@ return baseclass.extend({
         E('button', {
           'class': 'btn cbi-button-negative important',
           'click': ui.createHandlerFn(this, function() {
-            return m.save(null, true).then(function() {
+            return saveAll().then(function() {
               // Also remove it from GLOBAL.LOGICS and the logics' MODULES,
               // so nothing refers to a missing section
               removeReferences(sid);
@@ -698,7 +705,7 @@ return baseclass.extend({
     var o = this.opt(s, tab, form.Value, name, _('Language'),
       (description ? description + ' ' : '') + (hw.languages.length
         ? _('The installed languages are listed.')
-        : _('No sounds are installed, see Install on the SvxLink tab.')));
+        : _('No sounds are installed, see Sounds on the General tab.')));
 
     hw.languages.forEach(function(l) {
       o.value(l.name, l.target ? '%s (%s)'.format(l.name, l.target) : l.name);

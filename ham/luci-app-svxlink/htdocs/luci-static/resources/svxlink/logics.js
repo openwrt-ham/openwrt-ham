@@ -1,5 +1,5 @@
 'use strict';
-'require view';
+'require baseclass';
 'require uci';
 'require svxlink.common as common';
 
@@ -72,11 +72,7 @@ var FIELDS = [
     description: _('TCL event handler script.') }
 ];
 
-return view.extend({
-  load: function() {
-    return common.load();
-  },
-
+return baseclass.extend({
   render: function(data) {
     return common.page(data, {
       type: 'logic',
