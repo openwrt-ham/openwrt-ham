@@ -1,0 +1,58 @@
+name: sdk-rust images
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: OpenWrt release, e.g. 25.12.6
+        required: true
+      targets:
+        description: Targets, separated by spaces, e.g. x86/64 bcm27xx/bcm2711
+        required: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          # The image tags have "-" instead of "/": x86/64 => x86-64
+          TARGETS="${TARGETS//\//-}"
+          echo "targets=$(jq -cn --arg words "$TARGETS" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
+
+  image:
+    needs: plan
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/sdk-rust
+      # Tag of OpenWrt's SDK image and of this one, e.g. x86-64-25.12.6
+      TAG: ${{ matrix.target }}-${{ inputs.release }}
+    steps:
+      # Compiling Rust needs the space
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift
+
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build --progress plain --build-arg TAG="$TAG" --tag "$IMAGE:$TAG" ci/rust
+
+      - name: Push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker push "$IMAGE:$TAG"
