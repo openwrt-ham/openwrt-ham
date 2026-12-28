@@ -21,6 +21,8 @@ jobs:
         env:
           TARGETS: ${{ inputs.targets }}
         run: |
+          # Create list of targets for matrix build
+
           # The image tags have "-" instead of "/": x86/64 => x86-64
           TARGETS="${TARGETS//\//-}"
           echo "targets=$(jq -cn --arg words "$TARGETS" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
@@ -43,7 +45,10 @@ jobs:
     steps:
       # Compiling Rust needs the space
       - name: Free disk space
-        run: sudo rm -rf /usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift
+        run: |
+          dirs=(/usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift)
+          sudo du -sh "${dirs[@]}" || true
+          sudo rm -rf "${dirs[@]}"
 
       - uses: actions/checkout@v7
 
