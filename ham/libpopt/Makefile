@@ -2,11 +2,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libpopt
 PKG_VERSION:=1.19
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=popt-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://ftp.osuosl.org/pub/rpm/popt/releases/popt-1.x/
-PKG_HASH:=skip
+PKG_HASH:=c25a4838fc8e4c1c8aacb8bd620edb3084a3d63bf8987fdad3ca2758c63240f9
 PKG_BUILD_DIR:=$(BUILD_DIR)/popt-$(PKG_VERSION)
 
 PKG_LICENSE:=MIT
