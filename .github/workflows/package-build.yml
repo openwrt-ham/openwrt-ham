@@ -69,8 +69,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Workaround for https://github.com/openwrt/gh-action-sdk/pull/73
+      #
+      # The release images contain the SDK, but the action still runs setup.sh,
+      # which downloads it again. The 25.12.6 images download it from
+      # mirror-03.infra.openwrt.org, which requires a password, so the build fails
+      # with "Username/Password Authentication Failed". Without setup.sh, the
+      # action uses the SDK in the image.
+      #
+      # When #73 is closed and the fix is in a release of the action:
+      #  - remove the next two steps
+      #  - in the Build step, use the commented out line with the new version
+      - uses: actions/checkout@v7
+        with:
+          repository: openwrt/gh-action-sdk
+          ref: v11
+          path: gh-action-sdk
+
+      - name: Remove setup.sh from the image
+        run: echo 'RUN rm -f setup.sh' >> gh-action-sdk/Dockerfile
+
       - name: Build
-        uses: openwrt/gh-action-sdk@v11
+        # uses: openwrt/gh-action-sdk@v11
+        uses: ./gh-action-sdk
         env:
           CONTAINER: ${{ matrix.package.container }}
           # Tag of the image, e.g. x86-64-25.12.6
@@ -93,3 +114,4 @@ jobs:
         with:
           name: logs-${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
           path: logs
+          if-no-files-found: ignore
