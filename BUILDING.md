@@ -14,6 +14,11 @@ make menuconfig # disable "build all packages"
 make package/feeds/ham/svxlink/compile V=sc NO_DEPS=1
 ```
 
+## Continuous integration
+
+GitHub Actions builds the packages a commit changes. See
+[ci/README.md](ci/README.md).
+
 ## Automatic PKG_RELEASE maintenance
 
 A git hook gives each commit that changes a package a new `PKG_RELEASE`.

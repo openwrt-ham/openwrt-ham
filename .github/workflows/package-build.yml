@@ -1,0 +1,95 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: ['ham/*/Makefile']
+  pull_request:
+    paths: ['ham/*/Makefile']
+  workflow_dispatch:
+
+env:
+  RELEASE: 25.12.6
+  TARGETS: x86/64 bcm27xx/bcm2710 bcm27xx/bcm2711 bcm27xx/bcm2712
+  SDK_CONTAINER: ghcr.io/openwrt/sdk
+  # Packages that are built in the image from sdk-rust.yml
+  RUST_PACKAGES: vardefm
+  RUST_CONTAINER: ghcr.io/${{ github.repository_owner }}/sdk-rust
+
+  # The first parent of a pull request's merge commit is its base
+  BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      targets: ${{ steps.plan.outputs.targets }}
+      packages: ${{ steps.plan.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        run: |
+          # Create list of targets and packages for matrix build
+
+          list() {
+            jq -cn --arg words "$1" '$words | [splits("\\s+") | select(. != "")]'
+          }
+
+          PACKAGES="$(ci/changed-packages "$BASE")"
+          # The image tags have "-" instead of "/": x86/64 => x86-64
+          TARGETS="${TARGETS//\//-}"
+          {
+            echo "release=$RELEASE"
+            echo "targets=$(list "$TARGETS")"
+            echo "packages=$(jq -cn --argjson packages "$(list "$PACKAGES")" --argjson rust "$(list "$RUST_PACKAGES")" \
+              '$packages | map({name: ., container: (if IN($rust[]) then env.RUST_CONTAINER else env.SDK_CONTAINER end)})')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  package:
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    name: ${{ matrix.package.name }} (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        uses: openwrt/gh-action-sdk@v11
+        env:
+          CONTAINER: ${{ matrix.package.container }}
+          # Tag of the image, e.g. x86-64-25.12.6
+          ARCH: ${{ matrix.target }}-${{ needs.plan.outputs.release }}
+          FEED_DIR: ${{ github.workspace }}/ham
+          FEEDNAME: ham
+          PACKAGES: ${{ matrix.package.name }}
+          # These checks need a git repository in FEED_DIR
+          NO_REFRESH_CHECK: 1
+          NO_SHFMT_CHECK: 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
+          path: bin/packages/*/ham/${{ matrix.package.name }}-[0-9]*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
+          path: logs

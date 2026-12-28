@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#
+# Lists the packages in ham/ whose Makefile changed since a commit.
+# bin/pre-commit-pkg_version changes it in each commit that changes a package.
+#
+# Usage: changed-packages [<commit>]
+#
+# Lists all the packages without a commit, or if the commit doesn't exist.
+
+set -euo pipefail
+
+base="${1:-}"
+
+if [[ -z $base ]] || ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null
+then
+  git ls-files --full-name ':/ham/*/Makefile'
+else
+  git diff --name-only --no-renames --diff-filter=d "$base" HEAD -- ':/ham/*/Makefile'
+fi | cut -d / -f 2 | sort -u
