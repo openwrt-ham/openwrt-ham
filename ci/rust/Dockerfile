@@ -1,3 +1,5 @@
+# check=skip=InvalidDefaultArgInFrom
+
 # OpenWrt's SDK image for a target, with the Rust toolchain compiled. See
 # ../README.md.
 
