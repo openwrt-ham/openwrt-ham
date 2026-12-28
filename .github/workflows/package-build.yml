@@ -89,6 +89,10 @@ jobs:
       - name: Remove setup.sh from the image
         run: echo 'RUN rm -f setup.sh' >> gh-action-sdk/Dockerfile
 
+      # The action can't use the workspace, the repository has a bin directory
+      - name: Create artifacts directory
+        run: mkdir artifacts
+
       - name: Build
         # uses: openwrt/gh-action-sdk@v11
         uses: ./gh-action-sdk
@@ -97,6 +101,7 @@ jobs:
           # Tag of the image, e.g. x86-64-25.12.6
           ARCH: ${{ matrix.target }}-${{ needs.plan.outputs.release }}
           FEED_DIR: ${{ github.workspace }}/ham
+          ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
           FEEDNAME: ham
           PACKAGES: ${{ matrix.package.name }}
           # These checks need a git repository in FEED_DIR
@@ -106,12 +111,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
-          path: bin/packages/*/ham/${{ matrix.package.name }}-[0-9]*.apk
+          path: artifacts/bin/packages/*/ham/${{ matrix.package.name }}-[0-9]*.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: logs-${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
-          path: logs
+          path: artifacts/logs
           if-no-files-found: ignore
