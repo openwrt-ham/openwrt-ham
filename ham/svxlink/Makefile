@@ -3,11 +3,11 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=svxlink
 
 PKG_VERSION:=26.05.2
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/sm0svx/svxlink/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=skip
+PKG_HASH:=2138b55a05b45cd93cfefb5574bf677d543574e3e697497f4827c14c6a29dff1
 
 PKG_LICENSE:=GPL-2.0-or-later
 
