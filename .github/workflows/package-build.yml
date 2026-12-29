@@ -15,7 +15,7 @@ env:
   # Packages that are built in the image from sdk-rust.yml
   RUST_PACKAGES: vardefm
   RUST_CONTAINER: ghcr.io/${{ github.repository_owner }}/sdk-rust
-  # Built packages, e.g. packages:25.12-x86_64-libpopt-1.19-r4
+  # Where the packages built from main are pushed, see ci/README.md
   PACKAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/packages
 
   # The first parent of a pull request's merge commit is its base
@@ -66,11 +66,17 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Builds of the same package wait for each other, so the last one is the latest
+    concurrency:
+      group: ${{ github.ref }}-${{ matrix.package.name }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    env:
+      PACKAGE: ${{ matrix.package.name }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
 
@@ -113,32 +119,29 @@ jobs:
           NO_REFRESH_CHECK: 1
           NO_SHFMT_CHECK: 1
 
+      - name: Collect the package
+        run: |
+          # The packages are in artifacts/bin/packages/<arch>/ham
+          mkdir dist
+          mv artifacts/bin/packages/*/ham/"$PACKAGE"-[0-9]*.apk dist
+          echo "ARCH=$(ls artifacts/bin/packages)" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
-          path: artifacts/bin/packages/*/ham/${{ matrix.package.name }}-[0-9]*.apk
+          path: dist
           if-no-files-found: error
 
       - uses: oras-project/setup-oras@v2
         if: github.ref == 'refs/heads/main'
 
-      - name: Upload to the package repository
+      - name: Push to the package repository
         if: github.ref == 'refs/heads/main'
         env:
-          NAME: ${{ matrix.package.name }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          # <arch>/ham/<package>.apk
-          cd artifacts/bin/packages
-          for file in */ham/"$NAME"-[0-9]*.apk
-          do
-            arch="${file%%/*}"
-            apk="${file##*/}"
-            cd "$arch/ham"
-            oras push "$PACKAGE_REPOSITORY:${RELEASE%.*}-$arch-${apk%.apk}" "$apk"
-            cd ../..
-          done
+          ci/push-package
 
       - uses: actions/upload-artifact@v7
         if: failure()

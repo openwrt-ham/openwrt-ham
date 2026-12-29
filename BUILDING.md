@@ -16,8 +16,8 @@ make package/feeds/ham/svxlink/compile V=sc NO_DEPS=1
 
 ## Continuous integration
 
-GitHub Actions builds the packages a commit changes. See
-[ci/README.md](ci/README.md).
+GitHub Actions builds the packages a commit changes, and pushes the ones built
+from `main` to `ghcr.io/openwrt-ham/packages`. See [ci/README.md](ci/README.md).
 
 ## Automatic PKG_RELEASE maintenance
 

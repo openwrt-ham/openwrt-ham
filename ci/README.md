@@ -11,14 +11,76 @@ changes. The pre-commit hook in [BUILDING.md](../BUILDING.md) changes it for eac
 change to a package. Starting the workflow by hand builds all the packages.
 
 Each package is built in a job of its own for each target. The packages are
-artifacts of the workflow run; they are not signed.
+artifacts of the workflow run, which GitHub keeps for 90 days.
 
-Builds of `main` are also uploaded to `ghcr.io/openwrt-ham/packages`, with the
-tag `<release>-<arch>-<package>-<version>`. List and download them with
-[oras](https://oras.land):
+## Package repository
 
-    oras repo tags ghcr.io/openwrt-ham/packages
-    oras pull ghcr.io/openwrt-ham/packages:25.12-x86_64-libpopt-1.19-r4
+Packages built from `main` are also pushed to `ghcr.io/openwrt-ham/packages` by
+`ci/push-package`. Pull requests don't push anything.
+
+The repository is the source for publishing the packages, but routers can't
+install from it. The packages are not signed and there is no index. The publisher
+collects the packages, decides where they go, and creates and signs the index.
+
+### Tags
+
+Each package has two tags for each architecture:
+
+| Tag | |
+|---|---|
+| `<package>-<version>-<branch>-<arch>` | one build, e.g. `libpopt-1.19-r5-25.12-x86_64` |
+| `<package>-latest-<branch>-<arch>` | the last build, e.g. `libpopt-latest-25.12-x86_64` |
+
+Building a version again moves its tag to the new build.
+
+### Content
+
+A tag has one file, the package with the name OpenWrt gave it, without any
+directories. The metadata is in the annotations of the manifest:
+
+| Annotation | Example |
+|---|---|
+| `org.opencontainers.image.title` | `libpopt` |
+| `org.opencontainers.image.version` | `1.19-r5` |
+| `org.opencontainers.image.source` | `https://github.com/openwrt-ham/openwrt-ham` |
+| `org.opencontainers.image.revision` | the commit it was built from |
+| `org.opencontainers.image.created` | `2026-12-29T10:23:40Z` |
+| `io.github.openwrt-ham.arch` | `x86_64` |
+| `io.github.openwrt-ham.target` | `x86-64` |
+| `io.github.openwrt-ham.branch` | `25.12` |
+| `io.github.openwrt-ham.release` | `25.12.6` |
+| `io.github.openwrt-ham.run` | the workflow run that built it |
+
+`arch` is the architecture of the package feed. Packages that run on all
+architectures are also pushed once for each of them.
+
+A publisher relies on the `-latest-` tags, the `arch` and `branch` annotations and
+the file name. The other annotations are for information.
+
+### Using it
+
+With [oras](https://oras.land):
+
+```
+# List the latest builds
+oras repo tags ghcr.io/openwrt-ham/packages | grep -e -latest-
+
+# Show the metadata
+oras manifest fetch ghcr.io/openwrt-ham/packages:libpopt-latest-25.12-x86_64 | jq .annotations
+
+# Download the package
+oras pull ghcr.io/openwrt-ham/packages:libpopt-latest-25.12-x86_64
+```
+
+To withdraw a build, move the `-latest-` tag to an older one. This needs write
+access to the repository:
+
+```
+oras tag ghcr.io/openwrt-ham/packages:libpopt-1.19-r5-25.12-x86_64 libpopt-latest-25.12-x86_64
+```
+
+A package that is removed from `ham/` stays in the repository until its tags are
+deleted.
 
 ## Rust images
 
