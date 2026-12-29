@@ -11,7 +11,14 @@ changes. The pre-commit hook in [BUILDING.md](../BUILDING.md) changes it for eac
 change to a package. Starting the workflow by hand builds all the packages.
 
 Each package is built in a job of its own for each target. The packages are
-artifacts of the workflow run; they are not signed or published.
+artifacts of the workflow run; they are not signed.
+
+Builds of `main` are also uploaded to `ghcr.io/openwrt-ham/packages`, with the
+tag `<release>-<arch>-<package>-<version>`. List and download them with
+[oras](https://oras.land):
+
+    oras repo tags ghcr.io/openwrt-ham/packages
+    oras pull ghcr.io/openwrt-ham/packages:25.12-x86_64-libpopt-1.19-r4
 
 ## Rust images
 

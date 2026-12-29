@@ -15,6 +15,8 @@ env:
   # Packages that are built in the image from sdk-rust.yml
   RUST_PACKAGES: vardefm
   RUST_CONTAINER: ghcr.io/${{ github.repository_owner }}/sdk-rust
+  # Built packages, e.g. packages:25.12-x86_64-libpopt-1.19-r4
+  PACKAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/packages
 
   # The first parent of a pull request's merge commit is its base
   BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
@@ -61,6 +63,9 @@ jobs:
     if: needs.plan.outputs.packages != '[]'
     name: ${{ matrix.package.name }} (${{ matrix.target }})
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -113,6 +118,27 @@ jobs:
           name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
           path: artifacts/bin/packages/*/ham/${{ matrix.package.name }}-[0-9]*.apk
           if-no-files-found: error
+
+      - uses: oras-project/setup-oras@v2
+        if: github.ref == 'refs/heads/main'
+
+      - name: Upload to the package repository
+        if: github.ref == 'refs/heads/main'
+        env:
+          NAME: ${{ matrix.package.name }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          # <arch>/ham/<package>.apk
+          cd artifacts/bin/packages
+          for file in */ham/"$NAME"-[0-9]*.apk
+          do
+            arch="${file%%/*}"
+            apk="${file##*/}"
+            cd "$arch/ham"
+            oras push "$PACKAGE_REPOSITORY:${RELEASE%.*}-$arch-${apk%.apk}" "$apk"
+            cd ../..
+          done
 
       - uses: actions/upload-artifact@v7
         if: failure()
