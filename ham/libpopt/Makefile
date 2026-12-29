@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libpopt
 PKG_VERSION:=1.19
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_SOURCE:=popt-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://ftp.osuosl.org/pub/rpm/popt/releases/popt-1.x/
