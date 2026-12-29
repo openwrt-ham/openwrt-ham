@@ -2,31 +2,27 @@
 #
 # Pushes the built package in dist/ to the package repository. See ci/README.md.
 #
-# PACKAGE_REPOSITORY, RELEASE, PACKAGE and ARCH are set in
+# PACKAGE_REPOSITORY, RELEASE, BRANCH, PACKAGE, ARCH and VERSION are set in
 # package-build.yml, GITHUB_* by GitHub Actions.
 
 set -euo pipefail
 
 # oras stores the path it's given, so push from the file's directory
 cd dist
-file="$(ls)"
 
-version="${file#"$PACKAGE-"}"
-version="${version%.apk}"
-branch="${RELEASE%.*}"
 repository="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
 args=()
 args+=(--artifact-type application/vnd.openwrt-ham.package)
 args+=(--annotation "org.opencontainers.image.title=$PACKAGE")
-args+=(--annotation "org.opencontainers.image.version=$version")
+args+=(--annotation "org.opencontainers.image.version=$VERSION")
 args+=(--annotation "org.opencontainers.image.source=$repository")
 args+=(--annotation "org.opencontainers.image.revision=$GITHUB_SHA")
 args+=(--annotation "io.github.openwrt-ham.arch=$ARCH")
-args+=(--annotation "io.github.openwrt-ham.branch=$branch")
+args+=(--annotation "io.github.openwrt-ham.branch=$BRANCH")
 args+=(--annotation "io.github.openwrt-ham.release=$RELEASE")
 args+=(--annotation "io.github.openwrt-ham.run=$repository/actions/runs/$GITHUB_RUN_ID")
 
 oras push "${args[@]}" \
-  "$PACKAGE_REPOSITORY:$PACKAGE-$branch-$ARCH-$version,$PACKAGE-$branch-$ARCH-latest" \
-  "$file"
+  "$PACKAGE_REPOSITORY:$PACKAGE-$BRANCH-$ARCH-$VERSION,$PACKAGE-$BRANCH-$ARCH-latest" \
+  "$PACKAGE-$VERSION.apk"

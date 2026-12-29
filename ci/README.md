@@ -11,7 +11,8 @@ changes. The pre-commit hook in [BUILDING.md](../BUILDING.md) changes it for eac
 change to a package. Starting the workflow by hand builds all the packages.
 
 Each package is built in a job of its own for each architecture. The packages are
-artifacts of the workflow run, which GitHub keeps for 90 days.
+artifacts of the workflow run, e.g. `libpopt-25.12-x86_64-1.19-r5.apk`, which
+GitHub keeps for 90 days.
 
 ## Package repository
 

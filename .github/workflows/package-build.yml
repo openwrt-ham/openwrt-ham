@@ -123,10 +123,19 @@ jobs:
           mkdir dist
           mv artifacts/bin/packages/"$ARCH"/ham/"$PACKAGE"-[0-9]*.apk dist
 
+          BRANCH="${RELEASE%.*}"
+          VERSION="$(basename dist/*.apk .apk)"
+          VERSION="${VERSION#"$PACKAGE-"}"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          # The artifact is named after the file, so it has to be unique in the run
+          cp dist/*.apk "$PACKAGE-$BRANCH-$ARCH-$VERSION.apk"
+
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.arch }}
-          path: dist
+          path: ${{ env.PACKAGE }}-${{ env.BRANCH }}-${{ env.ARCH }}-${{ env.VERSION }}.apk
+          archive: false
           if-no-files-found: error
 
       - uses: oras-project/setup-oras@v2
