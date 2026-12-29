@@ -7,15 +7,6 @@ Raspberry Pi, with web interfaces in LuCI.
 
 **Status:** work in progress. The packages are in use, but expect changes.
 
-## Packages
-
-- **[SvxLink](packages/svxlink/README.md):** repeater and simplex voice
-  services, EchoLink and SvxReflector links.
-- **[SA818](packages/sa818/README.md):** configuration of SA818 and SA818S
-  radio modules.
-- **[VardeFM](packages/vardefm/README.md):** a VARA FM compatible data
-  modem for Winlink and BBS programs.
-
 ## Why OpenWrt?
 
 Linux distributions made for amateur radio tend to build a lot of their own
@@ -68,31 +59,8 @@ OpenWrt is not the right choice for everything:
 
 ## Installation
 
-Binary packages are provided for OpenWrt 25.12 on:
-
-- `x86_64`: desktop PCs, NUCs and other x86 computers
-- `aarch64`: single-board computers like the Raspberry Pi
-
-They are in a package repository with one directory per OpenWrt release and
-architecture. Run these commands on the OpenWrt device.
-
-Add the key the repository is signed with:
-
-```sh
-wget -O /etc/apk/keys/openwrt-ham.pem https://openwrt-ham.github.io/packages/openwrt-ham.pem
-```
-
-Add the repository for the device's release and architecture:
-
-```sh
-. /etc/openwrt_release
-echo "https://openwrt-ham.github.io/packages/${DISTRIB_RELEASE%.*}/$DISTRIB_ARCH/packages.adb" \
-  > /etc/apk/repositories.d/openwrt-ham.list
-apk update
-```
-
-Then install the packages you need, as described on their pages. Updates
-come with the normal `apk upgrade`.
+See [openwrt-ham.github.io](https://openwrt-ham.github.io/) for the packages
+and how to install them.
 
 OpenWrt can also run in a virtual machine, with the radio's USB devices
 passed through; see [OPENWRT_IN_VM.md](OPENWRT_IN_VM.md).
