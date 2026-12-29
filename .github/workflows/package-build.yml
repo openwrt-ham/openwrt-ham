@@ -10,7 +10,8 @@ on:
 
 env:
   RELEASE: 25.12.6
-  TARGETS: x86/64 bcm27xx/bcm2710 bcm27xx/bcm2711 bcm27xx/bcm2712
+  # amd64 and Raspberry Pi 3, 4 and 5
+  ARCHES: x86_64 aarch64_cortex-a53 aarch64_cortex-a72 aarch64_cortex-a76
   SDK_CONTAINER: ghcr.io/openwrt/sdk
   # Packages that are built in the image from sdk-rust.yml
   RUST_PACKAGES: vardefm
@@ -33,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.plan.outputs.release }}
-      targets: ${{ steps.plan.outputs.targets }}
+      arches: ${{ steps.plan.outputs.arches }}
       packages: ${{ steps.plan.outputs.packages }}
     steps:
       - uses: actions/checkout@v7
@@ -42,18 +43,16 @@ jobs:
 
       - id: plan
         run: |
-          # Create list of targets and packages for matrix build
+          # Create list of architectures and packages for matrix build
 
           list() {
             jq -cn --arg words "$1" '$words | [splits("\\s+") | select(. != "")]'
           }
 
           PACKAGES="$(ci/changed-packages "$BASE")"
-          # The image tags have "-" instead of "/": x86/64 => x86-64
-          TARGETS="${TARGETS//\//-}"
           {
             echo "release=$RELEASE"
-            echo "targets=$(list "$TARGETS")"
+            echo "arches=$(list "$ARCHES")"
             echo "packages=$(jq -cn --argjson packages "$(list "$PACKAGES")" --argjson rust "$(list "$RUST_PACKAGES")" \
               '$packages | map({name: ., container: (if IN($rust[]) then env.RUST_CONTAINER else env.SDK_CONTAINER end)})')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -61,22 +60,22 @@ jobs:
   package:
     needs: plan
     if: needs.plan.outputs.packages != '[]'
-    name: ${{ matrix.package.name }} (${{ matrix.target }})
+    name: ${{ matrix.package.name }} (${{ matrix.arch }})
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     # Builds of the same package wait for each other, so the last one is the latest
     concurrency:
-      group: ${{ github.ref }}-${{ matrix.package.name }}-${{ matrix.target }}
+      group: ${{ github.ref }}-${{ matrix.package.name }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
-        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+        arch: ${{ fromJSON(needs.plan.outputs.arches) }}
     env:
       PACKAGE: ${{ matrix.package.name }}
-      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
 
@@ -109,8 +108,8 @@ jobs:
         uses: ./gh-action-sdk
         env:
           CONTAINER: ${{ matrix.package.container }}
-          # Tag of the image, e.g. x86-64-25.12.6
-          ARCH: ${{ matrix.target }}-${{ needs.plan.outputs.release }}
+          # Tag of the image, e.g. x86_64-25.12.6
+          ARCH: ${{ matrix.arch }}-${{ needs.plan.outputs.release }}
           FEED_DIR: ${{ github.workspace }}/ham
           ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
           FEEDNAME: ham
@@ -121,14 +120,12 @@ jobs:
 
       - name: Collect the package
         run: |
-          # The packages are in artifacts/bin/packages/<arch>/ham
           mkdir dist
-          mv artifacts/bin/packages/*/ham/"$PACKAGE"-[0-9]*.apk dist
-          echo "ARCH=$(ls artifacts/bin/packages)" >> "$GITHUB_ENV"
+          mv artifacts/bin/packages/"$ARCH"/ham/"$PACKAGE"-[0-9]*.apk dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
+          name: ${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.arch }}
           path: dist
           if-no-files-found: error
 
@@ -146,6 +143,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: logs-${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.target }}
+          name: logs-${{ matrix.package.name }}-${{ needs.plan.outputs.release }}-${{ matrix.arch }}
           path: artifacts/logs
           if-no-files-found: ignore

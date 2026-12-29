@@ -4,13 +4,13 @@
 
 `.github/workflows/package-build.yml` builds the packages with OpenWrt's
 [SDK action](https://github.com/openwrt/gh-action-sdk). The OpenWrt release and
-the targets are set at the top of the file.
+the architectures are set at the top of the file.
 
 A push to `main` or a pull request builds the packages whose `ham/*/Makefile` it
 changes. The pre-commit hook in [BUILDING.md](../BUILDING.md) changes it for each
 change to a package. Starting the workflow by hand builds all the packages.
 
-Each package is built in a job of its own for each target. The packages are
+Each package is built in a job of its own for each architecture. The packages are
 artifacts of the workflow run, which GitHub keeps for 90 days.
 
 ## Package repository
@@ -28,8 +28,8 @@ Each package has two tags for each architecture:
 
 | Tag | |
 |---|---|
-| `<package>-<version>-<branch>-<arch>` | one build, e.g. `libpopt-1.19-r5-25.12-x86_64` |
-| `<package>-latest-<branch>-<arch>` | the last build, e.g. `libpopt-latest-25.12-x86_64` |
+| `<package>-<branch>-<arch>-<version>` | one build, e.g. `libpopt-25.12-x86_64-1.19-r5` |
+| `<package>-<branch>-<arch>-latest` | the last build, e.g. `libpopt-25.12-x86_64-latest` |
 
 Building a version again moves its tag to the new build.
 
@@ -46,7 +46,6 @@ directories. The metadata is in the annotations of the manifest:
 | `org.opencontainers.image.revision` | the commit it was built from |
 | `org.opencontainers.image.created` | `2026-12-29T10:23:40Z` |
 | `io.github.openwrt-ham.arch` | `x86_64` |
-| `io.github.openwrt-ham.target` | `x86-64` |
 | `io.github.openwrt-ham.branch` | `25.12` |
 | `io.github.openwrt-ham.release` | `25.12.6` |
 | `io.github.openwrt-ham.run` | the workflow run that built it |
@@ -54,7 +53,7 @@ directories. The metadata is in the annotations of the manifest:
 `arch` is the architecture of the package feed. Packages that run on all
 architectures are also pushed once for each of them.
 
-A publisher relies on the `-latest-` tags, the `arch` and `branch` annotations and
+A publisher relies on the `-latest` tags, the `arch` and `branch` annotations and
 the file name. The other annotations are for information.
 
 ### Using it
@@ -63,20 +62,20 @@ With [oras](https://oras.land):
 
 ```
 # List the latest builds
-oras repo tags ghcr.io/openwrt-ham/packages | grep -e -latest-
+oras repo tags ghcr.io/openwrt-ham/packages | grep -e '-latest$'
 
 # Show the metadata
-oras manifest fetch ghcr.io/openwrt-ham/packages:libpopt-latest-25.12-x86_64 | jq .annotations
+oras manifest fetch ghcr.io/openwrt-ham/packages:libpopt-25.12-x86_64-latest | jq .annotations
 
 # Download the package
-oras pull ghcr.io/openwrt-ham/packages:libpopt-latest-25.12-x86_64
+oras pull ghcr.io/openwrt-ham/packages:libpopt-25.12-x86_64-latest
 ```
 
-To withdraw a build, move the `-latest-` tag to an older one. This needs write
+To withdraw a build, move the `-latest` tag to an older one. This needs write
 access to the repository:
 
 ```
-oras tag ghcr.io/openwrt-ham/packages:libpopt-1.19-r5-25.12-x86_64 libpopt-latest-25.12-x86_64
+oras tag ghcr.io/openwrt-ham/packages:libpopt-25.12-x86_64-1.19-r5 libpopt-25.12-x86_64-latest
 ```
 
 A package that is removed from `ham/` stays in the repository until its tags are
@@ -87,13 +86,13 @@ deleted.
 The SDK compiles Rust from source, which takes one to three hours. The packages
 in `RUST_PACKAGES` in `package-build.yml` are therefore built in an image that
 has the SDK and the compiled Rust toolchain,
-`ghcr.io/openwrt-ham/sdk-rust:<target>-<release>`.
+`ghcr.io/openwrt-ham/sdk-rust:<arch>-<release>`.
 
 `.github/workflows/sdk-rust.yml` builds these images from `ci/rust/Dockerfile`.
 It is only started by hand.
 
 ## A new OpenWrt release
 
-1. Start the `sdk-rust.yml` workflow with the new release and all the targets.
+1. Start the `sdk-rust.yml` workflow with the new release and all the architectures.
 2. Change `RELEASE` in `package-build.yml` and push it.
 3. Start the `package-build.yml` workflow by hand.

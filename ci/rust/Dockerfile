@@ -1,9 +1,9 @@
 # check=skip=InvalidDefaultArgInFrom
 
-# OpenWrt's SDK image for a target, with the Rust toolchain compiled. See
+# OpenWrt's SDK image for an architecture, with the Rust toolchain compiled. See
 # ../README.md.
 
-# Tag of the SDK image, e.g. x86-64-25.12.6
+# Tag of the SDK image, e.g. x86_64-25.12.6
 ARG TAG
 FROM ghcr.io/openwrt/sdk:$TAG
 

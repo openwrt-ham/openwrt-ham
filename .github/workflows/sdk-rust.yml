@@ -6,8 +6,8 @@ on:
       release:
         description: OpenWrt release, e.g. 25.12.6
         required: true
-      targets:
-        description: Targets, separated by spaces, e.g. x86/64 bcm27xx/bcm2711
+      arches:
+        description: Architectures, separated by spaces, e.g. x86_64 aarch64_cortex-a72
         required: true
 
 jobs:
@@ -15,21 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: {}
     outputs:
-      targets: ${{ steps.plan.outputs.targets }}
+      arches: ${{ steps.plan.outputs.arches }}
     steps:
       - id: plan
         env:
-          TARGETS: ${{ inputs.targets }}
+          ARCHES: ${{ inputs.arches }}
         run: |
-          # Create list of targets for matrix build
+          # Create list of architectures for matrix build
 
-          # The image tags have "-" instead of "/": x86/64 => x86-64
-          TARGETS="${TARGETS//\//-}"
-          echo "targets=$(jq -cn --arg words "$TARGETS" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
+          echo "arches=$(jq -cn --arg words "$ARCHES" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
 
   image:
     needs: plan
-    name: ${{ matrix.target }}
+    name: ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -37,11 +35,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+        arch: ${{ fromJSON(needs.plan.outputs.arches) }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/sdk-rust
-      # Tag of OpenWrt's SDK image and of this one, e.g. x86-64-25.12.6
-      TAG: ${{ matrix.target }}-${{ inputs.release }}
+      # Tag of OpenWrt's SDK image and of this one, e.g. x86_64-25.12.6
+      TAG: ${{ matrix.arch }}-${{ inputs.release }}
     steps:
       # Compiling Rust needs the space
       - name: Free disk space

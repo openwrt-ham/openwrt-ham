@@ -2,7 +2,7 @@
 #
 # Pushes the built package in dist/ to the package repository. See ci/README.md.
 #
-# PACKAGE_REPOSITORY, RELEASE, TARGET, PACKAGE and ARCH are set in
+# PACKAGE_REPOSITORY, RELEASE, PACKAGE and ARCH are set in
 # package-build.yml, GITHUB_* by GitHub Actions.
 
 set -euo pipefail
@@ -23,11 +23,10 @@ args+=(--annotation "org.opencontainers.image.version=$version")
 args+=(--annotation "org.opencontainers.image.source=$repository")
 args+=(--annotation "org.opencontainers.image.revision=$GITHUB_SHA")
 args+=(--annotation "io.github.openwrt-ham.arch=$ARCH")
-args+=(--annotation "io.github.openwrt-ham.target=$TARGET")
 args+=(--annotation "io.github.openwrt-ham.branch=$branch")
 args+=(--annotation "io.github.openwrt-ham.release=$RELEASE")
 args+=(--annotation "io.github.openwrt-ham.run=$repository/actions/runs/$GITHUB_RUN_ID")
 
 oras push "${args[@]}" \
-  "$PACKAGE_REPOSITORY:$PACKAGE-$version-$branch-$ARCH,$PACKAGE-latest-$branch-$ARCH" \
+  "$PACKAGE_REPOSITORY:$PACKAGE-$branch-$ARCH-$version,$PACKAGE-$branch-$ARCH-latest" \
   "$file"
