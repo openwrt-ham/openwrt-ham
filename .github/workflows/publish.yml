@@ -1,0 +1,42 @@
+name: Publish
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  PACKAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/packages
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Collect the packages
+        env:
+          OPENWRT_HAM_KEY: ${{ secrets.OPENWRT_HAM_KEY }}
+        run: |
+          docker run --rm --env OPENWRT_HAM_KEY --env PACKAGE_REPOSITORY \
+            --volume "$PWD:/repo" --workdir /repo \
+            alpine:3.23 ci/collect-packages _site
+
+      - uses: actions/upload-pages-artifact@v5
+
+      - id: deploy
+        uses: actions/deploy-pages@v5

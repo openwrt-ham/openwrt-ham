@@ -20,8 +20,7 @@ Packages built from `main` are also pushed to `ghcr.io/openwrt-ham/packages` by
 `ci/push-package`. Pull requests don't push anything.
 
 The repository is the source for publishing the packages, but routers can't
-install from it. The packages are not signed and there is no index. The publisher
-collects the packages, decides where they go, and creates and signs the index.
+install from it. The packages are not signed and there is no index.
 
 ### Tags
 
@@ -37,25 +36,19 @@ Building a version again moves its tag to the new build.
 ### Content
 
 A tag has one file, the package with the name OpenWrt gave it, without any
-directories. The metadata is in the annotations of the manifest:
+directories. The annotations of the manifest tell how it was built:
 
 | Annotation | Example |
 |---|---|
-| `org.opencontainers.image.title` | `libpopt` |
-| `org.opencontainers.image.version` | `1.19-r5` |
 | `org.opencontainers.image.source` | `https://github.com/openwrt-ham/packages` |
 | `org.opencontainers.image.revision` | the commit it was built from |
 | `org.opencontainers.image.created` | `2026-12-29T10:23:40Z` |
-| `io.github.openwrt-ham.arch` | `x86_64` |
-| `io.github.openwrt-ham.branch` | `25.12` |
 | `io.github.openwrt-ham.release` | `25.12.6` |
 | `io.github.openwrt-ham.run` | the workflow run that built it |
 
-`arch` is the architecture of the package feed. Packages that run on all
-architectures are also pushed once for each of them.
+Packages that run on all architectures are also pushed once for each of them.
 
-A publisher relies on the `-latest` tags, the `arch` and `branch` annotations and
-the file name. The other annotations are for information.
+Publishing uses the tags and the file names. The annotations are for information.
 
 ### Using it
 
@@ -81,6 +74,22 @@ oras tag ghcr.io/openwrt-ham/packages:libpopt-25.12-x86_64-1.19-r5 libpopt-25.12
 
 A package that is removed from `ham/` stays in the repository until its tags are
 deleted.
+
+## Publishing
+
+`.github/workflows/publish.yml` publishes the packages to
+<https://openwrt-ham.github.io/packages/>, the GitHub Pages site of this
+repository. The rest of <https://openwrt-ham.github.io/> is in the
+[openwrt-ham.github.io](https://github.com/openwrt-ham/openwrt-ham.github.io)
+repository.
+
+`ci/collect-packages` collects the latest build of each package into
+`<branch>/<arch>/`, and creates and signs the index of each directory. The
+private key is the secret `OPENWRT_HAM_KEY` in the `github-pages` environment.
+The public key is `ci/openwrt-ham.pem`. Nothing is published if they don't match.
+
+The workflow runs after each successful build of `main`. Start it by hand after
+moving or deleting tags in the package repository.
 
 ## Rust images
 

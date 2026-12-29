@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+# Fetches the latest packages from the registry and creates the signed package
+# repositories, as <directory>/<branch>/<arch>/. See ci/README.md.
+#
+# Usage: collect-packages <directory>
+#
+# PACKAGE_REPOSITORY is the registry's repository, OPENWRT_HAM_KEY the private
+# key. Runs as root in Alpine, which has the same apk as OpenWrt.
+
+set -eu
+
+die() {
+  echo "collect-packages: $*" >&2
+  exit 1
+}
+
+[ -n "$OPENWRT_HAM_KEY" ] || die "OPENWRT_HAM_KEY is empty"
+
+apk add --quiet oras-cli jq
+
+keys="$(mktemp -d)"
+trap 'rm -rf "$keys"' EXIT
+mkdir "$keys/public"
+cp ci/openwrt-ham.pem "$keys/public"
+(umask 077; printf '%s\n' "$OPENWRT_HAM_KEY" > "$keys/private.pem")
+
+mkdir "$1"
+cp ci/openwrt-ham.pem "$1"
+cd "$1"
+
+tags="$(oras repo tags "$PACKAGE_REPOSITORY")"
+latest="$(echo "$tags" | grep -e '-latest$' | sort)"
+[ -n "$latest" ] || die "no packages in $PACKAGE_REPOSITORY"
+
+for tag in $latest
+do
+  # <package>-<branch>-<arch>-latest
+  dir="$(echo "$tag" | sed -nE 's,^.+-([0-9]+\.[0-9]+)-([a-z0-9_-]+)-latest$,\1/\2,p')"
+  [ -n "$dir" ] || die "can't find the branch and architecture in the tag $tag"
+
+  echo "$dir: $tag"
+  mkdir -p "$dir"
+  oras pull --no-tty --output "$dir" "$PACKAGE_REPOSITORY:$tag"
+done
+
+for dir in */*/
+do
+  (
+    cd "$dir"
+    apk mkndx --allow-untrusted --sign "$keys/private.pem" --output packages.adb ./*.apk
+    apk verify --keys-dir "$keys/public" packages.adb
+
+    apk adbdump --format json packages.adb |
+      jq --arg arch "$(basename "$dir")" \
+        '{version: 2, architecture: $arch, packages: (.packages | map({(.name): .version}) | add)}' > index.json
+  )
+done

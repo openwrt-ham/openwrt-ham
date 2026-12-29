@@ -14,12 +14,8 @@ repository="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
 args=()
 args+=(--artifact-type application/vnd.openwrt-ham.package)
-args+=(--annotation "org.opencontainers.image.title=$PACKAGE")
-args+=(--annotation "org.opencontainers.image.version=$VERSION")
 args+=(--annotation "org.opencontainers.image.source=$repository")
 args+=(--annotation "org.opencontainers.image.revision=$GITHUB_SHA")
-args+=(--annotation "io.github.openwrt-ham.arch=$ARCH")
-args+=(--annotation "io.github.openwrt-ham.branch=$BRANCH")
 args+=(--annotation "io.github.openwrt-ham.release=$RELEASE")
 args+=(--annotation "io.github.openwrt-ham.run=$repository/actions/runs/$GITHUB_RUN_ID")
 
