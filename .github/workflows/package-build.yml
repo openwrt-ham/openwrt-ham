@@ -11,7 +11,7 @@ on:
 env:
   RELEASE: 25.12.6
   # amd64 and Raspberry Pi 3, 4 and 5
-  ARCHES: x86_64 aarch64_cortex-a53 aarch64_cortex-a72 aarch64_cortex-a76
+  ARCHITECTURES: x86_64 aarch64_cortex-a53 aarch64_cortex-a72 aarch64_cortex-a76
   SDK_CONTAINER: ghcr.io/openwrt/sdk
   # Packages that are built in the image from sdk-rust.yml
   RUST_PACKAGES: vardefm
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.plan.outputs.release }}
-      arches: ${{ steps.plan.outputs.arches }}
+      architectures: ${{ steps.plan.outputs.architectures }}
       packages: ${{ steps.plan.outputs.packages }}
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +52,7 @@ jobs:
           PACKAGES="$(ci/changed-packages "$BASE")"
           {
             echo "release=$RELEASE"
-            echo "arches=$(list "$ARCHES")"
+            echo "architectures=$(list "$ARCHITECTURES")"
             echo "packages=$(jq -cn --argjson packages "$(list "$PACKAGES")" --argjson rust "$(list "$RUST_PACKAGES")" \
               '$packages | map({name: ., container: (if IN($rust[]) then env.RUST_CONTAINER else env.SDK_CONTAINER end)})')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -72,7 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
-        arch: ${{ fromJSON(needs.plan.outputs.arches) }}
+        arch: ${{ fromJSON(needs.plan.outputs.architectures) }}
     env:
       PACKAGE: ${{ matrix.package.name }}
       ARCH: ${{ matrix.arch }}
