@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: OpenWrt release, e.g. 25.12.6
+        description: OpenWrt release, e.g. 25.12.7
         required: true
       archs:
         description: Architectures, separated by spaces, e.g. x86_64 aarch64_cortex-a72
@@ -38,7 +38,7 @@ jobs:
         arch: ${{ fromJSON(needs.plan.outputs.archs) }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/sdk-rust
-      # Tag of OpenWrt's SDK image and of this one, e.g. x86_64-25.12.6
+      # Tag of OpenWrt's SDK image and of this one, e.g. x86_64-25.12.7
       TAG: ${{ matrix.arch }}-${{ inputs.release }}
     steps:
       # Compiling Rust needs the space

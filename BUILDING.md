@@ -1,7 +1,7 @@
 # Building
 
-Download the OpenWrt SDK, e.g. `openwrt-sdk-25.12.6-x86-64_*.tar.zst` from
-[downloads.openwrt.org](https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/),
+Download the OpenWrt SDK, e.g. `openwrt-sdk-25.12.7-x86-64_*.tar.zst` from
+[downloads.openwrt.org](https://downloads.openwrt.org/releases/25.12.7/targets/x86/64/),
 unpack it and link to it as `sdk` in this directory. Then:
 
 ```

@@ -3,7 +3,7 @@
 # OpenWrt's SDK image for an architecture, with the Rust toolchain compiled. See
 # ../README.md.
 
-# Tag of the SDK image, e.g. x86_64-25.12.6
+# Tag of the SDK image, e.g. x86_64-25.12.7
 ARG TAG
 FROM ghcr.io/openwrt/sdk:$TAG
 

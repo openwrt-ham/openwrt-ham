@@ -43,7 +43,7 @@ directories. The annotations of the manifest tell how it was built:
 | `org.opencontainers.image.source` | `https://github.com/openwrt-ham/packages` |
 | `org.opencontainers.image.revision` | the commit it was built from |
 | `org.opencontainers.image.created` | `2026-12-29T10:23:40Z` |
-| `io.github.openwrt-ham.release` | `25.12.6` |
+| `io.github.openwrt-ham.release` | `25.12.7` |
 | `io.github.openwrt-ham.run` | the workflow run that built it |
 
 Packages that run on all architectures are also pushed once for each of them.

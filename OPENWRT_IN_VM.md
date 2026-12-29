@@ -3,7 +3,7 @@
 Run this:
 
 ```
-VERSION=25.12.6
+VERSION=25.12.7
 BASE=https://downloads.openwrt.org/releases/$VERSION/targets/x86/64
 
 wget "$BASE/openwrt-$VERSION-x86-64-generic-ext4-combined.img.gz"

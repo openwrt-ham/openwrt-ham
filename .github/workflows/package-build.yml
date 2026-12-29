@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  RELEASE: 25.12.6
+  RELEASE: 25.12.7
   # amd64 and Raspberry Pi 3, 4 and 5
   ARCHS: x86_64 aarch64_cortex-a53 aarch64_cortex-a72 aarch64_cortex-a76
   SDK_CONTAINER: ghcr.io/openwrt/sdk
@@ -108,7 +108,7 @@ jobs:
         uses: ./gh-action-sdk
         env:
           CONTAINER: ${{ matrix.package.container }}
-          # Tag of the image, e.g. x86_64-25.12.6
+          # Tag of the image, e.g. x86_64-25.12.7
           ARCH: ${{ matrix.arch }}-${{ needs.plan.outputs.release }}
           FEED_DIR: ${{ github.workspace }}/ham
           ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
