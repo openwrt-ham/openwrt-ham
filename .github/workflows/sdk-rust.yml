@@ -6,7 +6,7 @@ on:
       release:
         description: OpenWrt release, e.g. 25.12.6
         required: true
-      architectures:
+      archs:
         description: Architectures, separated by spaces, e.g. x86_64 aarch64_cortex-a72
         required: true
 
@@ -15,15 +15,15 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: {}
     outputs:
-      architectures: ${{ steps.plan.outputs.architectures }}
+      archs: ${{ steps.plan.outputs.archs }}
     steps:
       - id: plan
         env:
-          ARCHITECTURES: ${{ inputs.architectures }}
+          ARCHS: ${{ inputs.archs }}
         run: |
           # Create list of architectures for matrix build
 
-          echo "architectures=$(jq -cn --arg words "$ARCHITECTURES" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
+          echo "archs=$(jq -cn --arg words "$ARCHS" '$words | [splits("\\s+") | select(. != "")]')" | tee -a "$GITHUB_OUTPUT"
 
   image:
     needs: plan
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.plan.outputs.architectures) }}
+        arch: ${{ fromJSON(needs.plan.outputs.archs) }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/sdk-rust
       # Tag of OpenWrt's SDK image and of this one, e.g. x86_64-25.12.6
