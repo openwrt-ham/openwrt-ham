@@ -104,7 +104,7 @@ See [BUILDING.md](BUILDING.md).
 ## Source and issues
 
 The source is at
-[github.com/openwrt-ham/openwrt-ham](https://github.com/openwrt-ham/openwrt-ham).
+[github.com/openwrt-ham/packages](https://github.com/openwrt-ham/packages).
 Report problems and ideas in its issue tracker.
 
 ## License

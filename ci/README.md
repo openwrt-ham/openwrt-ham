@@ -43,7 +43,7 @@ directories. The metadata is in the annotations of the manifest:
 |---|---|
 | `org.opencontainers.image.title` | `libpopt` |
 | `org.opencontainers.image.version` | `1.19-r5` |
-| `org.opencontainers.image.source` | `https://github.com/openwrt-ham/openwrt-ham` |
+| `org.opencontainers.image.source` | `https://github.com/openwrt-ham/packages` |
 | `org.opencontainers.image.revision` | the commit it was built from |
 | `org.opencontainers.image.created` | `2026-12-29T10:23:40Z` |
 | `io.github.openwrt-ham.arch` | `x86_64` |

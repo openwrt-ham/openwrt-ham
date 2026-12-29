@@ -7,7 +7,7 @@
 ARG TAG
 FROM ghcr.io/openwrt/sdk:$TAG
 
-LABEL org.opencontainers.image.source=https://github.com/openwrt-ham/openwrt-ham
+LABEL org.opencontainers.image.source=https://github.com/openwrt-ham/packages
 
 # The SDK action would run setup.sh to download the SDK again
 RUN rm -f setup.sh && \
