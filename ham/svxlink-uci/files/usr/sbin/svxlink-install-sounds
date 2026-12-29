@@ -72,7 +72,7 @@ then
 
   rm -f "$STATE.rc"
   # All output goes to files, so the caller (e.g. rpcd) isn't kept waiting
-  ( "$0" > "$STATE.log" 2>&1; echo $? > "$STATE.rc" ) < /dev/null > /dev/null 2>&1 &
+  ( sh "$0" > "$STATE.log" 2>&1; echo $? > "$STATE.rc" ) < /dev/null > /dev/null 2>&1 &
   echo $! > "$STATE.pid"
   echo "Started in the background, see $STATE.log"
   exit 0
