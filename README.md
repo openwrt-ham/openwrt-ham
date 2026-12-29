@@ -57,10 +57,19 @@ OpenWrt is not the right choice for everything:
 - **Raspberry Pi extras are less supported.** HATs, device tree overlays
   and I2S audio are less documented than on Raspberry Pi OS.
 
-## Installation
+## Applications
 
-See [openwrt-ham.github.io](https://openwrt-ham.github.io/) for the packages
-and how to install them.
+- **[SvxLink](https://openwrt-ham.github.io/docs/svxlink/):** repeater and
+  simplex voice services, EchoLink and SvxReflector links.
+- **[SA818](https://openwrt-ham.github.io/docs/sa818/):** configuration of
+  SA818 and SA818S radio modules.
+- **[VardeFM](https://openwrt-ham.github.io/docs/vardefm/):** a data modem for
+  FM radios, for Winlink and BBS programs.
+
+## Setup
+
+See [openwrt-ham.github.io](https://openwrt-ham.github.io/#setup) for how to
+add the package repository and install the packages.
 
 OpenWrt can also run in a virtual machine, with the radio's USB devices
 passed through; see [OPENWRT_IN_VM.md](OPENWRT_IN_VM.md).

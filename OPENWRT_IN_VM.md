@@ -1,4 +1,4 @@
-# Download OpenWRT image
+# Download OpenWrt image
 
 Run this:
 
@@ -19,12 +19,13 @@ sudo mv openwrt.qcow2 /var/lib/libvirt/images/
 
 # Create new VM
 
-Use these instruvctions if you're using GNOME's Virtual Machine Manager:
+Use these instructions if you're using Virtual Machine Manager
+(`virt-manager`):
 
 * Create a new VM.
 * Use "Manual Install"
 * Select "Generic Linux 2024"
-* Give an appropriate amount on RAM and cores. For example 8192 and 4
+* Give an appropriate amount of RAM and cores. For example 8192 and 4
   cores.
 * Make a decently sized root disk. 20G should be ok for development
   and select the imported disk image.

@@ -1,5 +1,9 @@
 # Building
 
+Download the OpenWrt SDK, e.g. `openwrt-sdk-25.12.6-x86-64_*.tar.zst` from
+[downloads.openwrt.org](https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/),
+unpack it and link to it as `sdk` in this directory. Then:
+
 ```
 ham_feed=$(pwd)/ham
 
@@ -11,13 +15,16 @@ printf '%s\n' "src-link ham $ham_feed" >> feeds.conf
 ./scripts/feeds install -p ham -a
 
 make menuconfig # disable "build all packages"
-make package/feeds/ham/svxlink/compile V=sc NO_DEPS=1
+make package/feeds/ham/svxlink/compile V=sc
 ```
+
+Add `NO_DEPS=1` to skip the dependencies once they are built.
 
 ## Continuous integration
 
 GitHub Actions builds the packages a commit changes, and pushes the ones built
-from `main` to `ghcr.io/openwrt-ham/packages`. See [ci/README.md](ci/README.md).
+from `main` to `ghcr.io/openwrt-ham/packages`. They are then published to
+<https://openwrt-ham.github.io/packages/>. See [ci/README.md](ci/README.md).
 
 ## Automatic PKG_RELEASE maintenance
 
