@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libgsm
 PKG_VERSION:=1.0.24
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=gsm-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://www.quut.com/gsm/

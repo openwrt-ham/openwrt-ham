@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=sa818-uci
 
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-2.0-or-later
 
