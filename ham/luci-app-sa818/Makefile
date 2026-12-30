@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 LUCI_TITLE:=LuCI support for SA818 radio modules
 LUCI_DEPENDS:=+luci-base
@@ -9,7 +9,7 @@ LUCI_DEPENDS:=+luci-base
 LUCI_EXTRA_DEPENDS:=sa818-uci (>=0.1.0)
 LUCI_PKGARCH:=all
 
-PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE:=MIT
 
 include $(CURDIR)/../tests.mk
 

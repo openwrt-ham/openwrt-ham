@@ -3,9 +3,9 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=svxlink-uci
 
 PKG_VERSION:=26.05.2
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
-PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE:=MIT
 
 # The tests also use the uci command
 PKG_BUILD_DEPENDS:=uci

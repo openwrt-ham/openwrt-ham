@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=26.05.2
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 LUCI_TITLE:=LuCI support for SvxLink
 LUCI_DEPENDS:=+luci-base
@@ -10,7 +10,7 @@ LUCI_DEPENDS:=+luci-base
 LUCI_EXTRA_DEPENDS:=svxlink-uci (>=26.05.2)
 LUCI_PKGARCH:=all
 
-PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE:=MIT
 
 include $(CURDIR)/../tests.mk
 
