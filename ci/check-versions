@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+# Creates a GitHub issue for each package with a new upstream version. See
+# ci/README.md.
+#
+# Usage: check-versions [--dry-run]
+#
+# Needs gh, jq and nvchecker. GH_TOKEN is optional if gh is logged in, and
+# GH_REPO in a clone of the repository.
+
+set -euo pipefail
+
+script="$(realpath "$0")"
+root="${script%/ci/*}"
+
+dry_run="${1:-}"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+
+# For gh, which finds the repository with git
+export GIT_DIR="$root/.git"
+
+# nvchecker only reads the token from a file
+set --
+if [ -n "${GH_TOKEN:-}" ]
+then
+  printf '[keys]\ngithub = "%s"\n' "$GH_TOKEN" > keys.toml
+  set -- --keyfile "$tmp/keys.toml"
+fi
+
+nvchecker --file "$root/ci/nvchecker.toml" "$@"
+
+gh issue list --state all --limit 10000 --json title --jq '.[].title' > titles
+
+jq -r '.data | to_entries[] | "\(.key) \(.value.version)"' new.json | while read -r package latest
+do
+  current="$(sed -n 's/^PKG_VERSION:=//p' "$root/ham/$package/Makefile")"
+  title="$package: $latest is available"
+
+  if [ "$current" = "$latest" ]
+  then
+    echo "$package: $current is the latest version"
+  elif grep -Fxq -- "$title" titles
+  then
+    echo "$package: $current -> $latest, already has an issue"
+  elif [ "$dry_run" = --dry-run ]
+  then
+    echo "$package: $current -> $latest, would create an issue"
+  else
+    echo "$package: $current -> $latest, creating an issue"
+    gh issue create --title "$title" --body "The package has version $current." < /dev/null
+  fi
+done

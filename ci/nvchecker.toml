@@ -1,0 +1,34 @@
+# Where to find the latest version of the packages with upstream source, see
+# README.md. Each section is named after a package in ham/, and checks the place
+# its Makefile downloads the source from.
+
+[__config__]
+oldver = "$PWD/old.json"
+newver = "$PWD/new.json"
+
+[libgsm]
+source = "regex"
+url = "https://www.quut.com/gsm/"
+regex = 'gsm-([0-9.]+)\.tar\.gz'
+
+[libpopt]
+source = "regex"
+url = "https://ftp.osuosl.org/pub/rpm/popt/releases/popt-1.x/"
+regex = 'popt-([0-9.]+)\.tar\.gz'
+
+# SvxLink uses the 2.x API, 3.x is a different library
+[libsigcxx]
+source = "regex"
+url = "https://download.gnome.org/sources/libsigc++/2.12/"
+regex = 'libsigc\+\+-([0-9.]+)\.tar\.xz'
+
+[svxlink]
+source = "github"
+github = "sm0svx/svxlink"
+use_latest_release = true
+
+[vardefm]
+source = "github"
+github = "notepid/vardeFM"
+use_latest_release = true
+prefix = "v"

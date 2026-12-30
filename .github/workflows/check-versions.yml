@@ -1,0 +1,27 @@
+name: Check versions
+
+on:
+  schedule:
+    # Mondays, in UTC
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    container: alpine:3.25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools
+        run: apk add github-cli jq nvchecker
+
+      - name: Check versions
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: ci/check-versions
