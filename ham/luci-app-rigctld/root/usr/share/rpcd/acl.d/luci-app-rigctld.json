@@ -1,0 +1,21 @@
+{
+  "luci-app-rigctld": {
+    "description": "Grant access to LuCI app rigctld",
+    "read": {
+      "file": {
+        "/usr/bin/rigctl -l": [ "exec" ]
+      },
+      "ubus": {
+        "ham": [ "serial_ports" ],
+        "service": [ "list" ]
+      },
+      "uci": [ "rigctld" ]
+    },
+    "write": {
+      "file": {
+        "/usr/bin/rigctl -m 2 -r * f m": [ "exec" ]
+      },
+      "uci": [ "rigctld" ]
+    }
+  }
+}

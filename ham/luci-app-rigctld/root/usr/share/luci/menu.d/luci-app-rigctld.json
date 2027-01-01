@@ -1,0 +1,14 @@
+{
+  "admin/services/rigctld": {
+    "title": "rigctld",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "rigctld"
+    },
+    "depends": {
+      "acl": [ "luci-app-rigctld" ],
+      "uci": { "rigctld": true }
+    }
+  }
+}
