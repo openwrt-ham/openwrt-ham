@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=svxlink-uci
 
 PKG_VERSION:=26.05.2
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_LICENSE:=MIT
 

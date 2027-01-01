@@ -1,0 +1,3 @@
+# UCI files are indented with tabs, like the output of "uci export"
+[{tests/cases/*/svxlink,tests/import-expected.uci}]
+indent_style = tab
