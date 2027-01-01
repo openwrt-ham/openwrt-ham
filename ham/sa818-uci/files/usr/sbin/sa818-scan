@@ -7,7 +7,7 @@
 
 import { cursor } from 'uci';
 import { stdout, stderr } from 'fs';
-import * as ports from 'sa818.ports';
+import * as ports from 'ham.serial';
 import * as radio from 'sa818.radio';
 
 function usage(out) {

@@ -22,7 +22,7 @@
 
 import { popen } from 'fs';
 import { cursor } from 'uci';
-import * as ports from 'sa818.ports';
+import * as ports from 'ham.serial';
 import * as radio from 'sa818.radio';
 
 // For the tests: the programs to run, and a directory with a fake sys/,

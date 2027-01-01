@@ -4,6 +4,7 @@
 'require rpc';
 'require uci';
 'require ui';
+'require ham.serial as serial';
 
 // One page with a tab per radio section of /etc/config/sa818, and a first
 // tab, Overview, with the serial port scan.
@@ -72,17 +73,6 @@ function portInfo(p) {
   return lines.map(function(l) {
     return E('div', {}, [ E('strong', {}, [ l[0] + ': ' ]), l[1] ]);
   });
-}
-
-function portLabel(p) {
-  var parts = [ p.device ];
-
-  if (p.usb_port)
-    parts.push(_('USB port %s').format(p.usb_port));
-  if (p.product)
-    parts.push(p.product);
-
-  return parts.join(', ');
 }
 
 // The port of a radio, from the form's current (possibly unsaved) values.
@@ -403,7 +393,7 @@ return view.extend({
     };
     scan.ports.forEach(function(p) {
       if (p.usb_port)
-        o.value(p.usb_port, '%s (%s)'.format(p.usb_port, portLabel(p)));
+        o.value(p.usb_port, '%s (%s)'.format(p.usb_port, serial.label(p)));
     });
 
     o = port.option(form.Value, 'usb_id', _('USB vendor:product ID'),
@@ -415,7 +405,7 @@ return view.extend({
     };
     scan.ports.forEach(function(p) {
       if (p.usb_id)
-        o.value(p.usb_id, '%s (%s)'.format(p.usb_id, portLabel(p)));
+        o.value(p.usb_id, '%s (%s)'.format(p.usb_id, serial.label(p)));
     });
 
     o = port.option(form.Value, 'device', _('Device'),
@@ -425,10 +415,7 @@ return view.extend({
     o.validate = function(section_id, value) {
       return /^\/dev\/[A-Za-z0-9._\/-]+$/.test(value) ? true : _('Expecting a /dev path');
     };
-    scan.ports.forEach(function(p) {
-      if (!p.console)
-        o.value(p.device, portLabel(p));
-    });
+    serial.addValues(o, scan.ports);
 
     // --- Configuration: channel ---
 

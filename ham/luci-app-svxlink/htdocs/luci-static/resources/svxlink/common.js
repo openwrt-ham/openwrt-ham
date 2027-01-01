@@ -5,6 +5,7 @@
 'require uci';
 'require ui';
 'require dom';
+'require ham.serial as serial';
 
 // Shared code for the luci-app-svxlink views:
 //   'require svxlink.common as common'
@@ -720,9 +721,7 @@ return baseclass.extend({
   serialOption: function(s, tab, hw, name, title, description) {
     var o = this.opt(s, tab, form.Value, name, title, description);
 
-    hw.serial.forEach(function(dev) {
-      o.value(dev);
-    });
+    serial.addValues(o, hw.serial);
 
     return o;
   },
@@ -767,7 +766,9 @@ return baseclass.extend({
           return [ h.device, h.card || _('none'), h.usb || _('none') ];
         })),
         E('h4', {}, _('Serial ports')),
-        table([ _('Device') ], info.serial.map(function(d) { return [ d ]; })),
+        table([ _('Device'), _('USB port'), _('Product') ], info.serial.map(function(p) {
+          return [ p.console ? _('%s (console)').format(p.device) : p.device, p.usb_port, p.product ];
+        })),
         E('h4', {}, _('GPIO chips')),
         table([ _('Device') ], info.gpiochips.map(function(d) { return [ d ]; })),
         E('h4', {}, _('Sound languages')),

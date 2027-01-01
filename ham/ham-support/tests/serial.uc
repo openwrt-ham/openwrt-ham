@@ -1,10 +1,10 @@
-// Unit tests for sa818.ports, against the fake tree from fake_sys.uc
+// Unit tests for ham.serial, against the fake tree from fake_sys.uc
 
 'use strict';
 
 import { build } from 'fake_sys';
 import { eq, finish } from 'check';
-import { list, resolve, sort_ports } from 'sa818.ports';
+import { list, resolve, sort_ports } from 'ham.serial';
 
 const root = getenv('WORK') + '/ports';
 build(root);

@@ -12,7 +12,7 @@
 
 'use strict';
 
-import { resolve } from 'sa818.ports';
+import { resolve } from 'ham.serial';
 
 const TRUE_VALUES = [ '1', 'on', 'true', 'yes', 'enabled' ];
 const FALSE_VALUES = [ '0', 'off', 'false', 'no', 'disabled' ];

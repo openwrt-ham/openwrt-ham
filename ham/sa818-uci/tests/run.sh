@@ -36,7 +36,8 @@ then
   exit 0
 fi
 
-UCODE="$UCODE -L $TESTS/stub -L $TESTS/lib -L $FILES/usr/share/ucode"
+SUPPORT="$(cd "$TESTS/../../ham-support" && pwd)"
+UCODE="$UCODE -L $TESTS/stub -L $SUPPORT/tests/lib -L $FILES/usr/share/ucode -L $SUPPORT/files/usr/share/ucode"
 export UCODE TESTS FILES
 
 # glibc's getopt would let ucode take the scripts' options (-t, -n) as its

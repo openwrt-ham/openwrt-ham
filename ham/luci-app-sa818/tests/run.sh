@@ -1,8 +1,8 @@
 #!/bin/sh
 #
 # Runs the luci-app-sa818 tests. The rpcd plugin uses the ucode modules of
-# the sa818-uci package next to this one; its tests/ provide the fake sys/
-# tree and the uci stub.
+# the sa818-uci and ham-support packages next to this one; their tests/
+# provide the uci stub and the fake sys/ tree.
 #
 # Needs ucode with the fs module; $UCODE overrides the ucode binary (the
 # package build uses the target's ucode, see ../run-target-tests.sh).
@@ -28,6 +28,7 @@ done
 TESTS="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$TESTS/.." && pwd)"
 UCI_PKG="$(cd "$APP/../sa818-uci" 2>/dev/null && pwd)"
+SUPPORT="$(cd "$APP/../ham-support" 2>/dev/null && pwd)"
 UCODE="${UCODE:-ucode}"
 
 if ! command -v "$UCODE" > /dev/null
@@ -36,9 +37,9 @@ then
   exit 0
 fi
 
-if [ -z "$UCI_PKG" ]
+if [ -z "$UCI_PKG" ] || [ -z "$SUPPORT" ]
 then
-  echo "tests: ../sa818-uci not found, skipping the luci-app-sa818 tests" >&2
+  echo "tests: ../sa818-uci or ../ham-support not found, skipping the luci-app-sa818 tests" >&2
   exit 0
 fi
 
@@ -87,7 +88,8 @@ export WORK
 export SA818="$WORK/sa818" SA818_APPLY="$WORK/sa818-apply"
 export SA818_ROOT="$WORK/root" SA818_TEST_CONFIG="$WORK/config.json"
 
-if $UCODE -L "$UCI_PKG/tests/stub" -L "$UCI_PKG/tests/lib" -L "$UCI_PKG/files/usr/share/ucode" \
+if $UCODE -L "$UCI_PKG/tests/stub" -L "$SUPPORT/tests/lib" -L "$UCI_PKG/files/usr/share/ucode" \
+  -L "$SUPPORT/files/usr/share/ucode" \
   "$TESTS/plugin.uc" "$APP/root/usr/share/rpcd/ucode/sa818.uc"
 then
   echo "luci-app-sa818 tests: passed"

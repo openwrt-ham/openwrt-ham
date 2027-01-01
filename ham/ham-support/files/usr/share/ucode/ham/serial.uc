@@ -1,9 +1,9 @@
-// Serial port discovery for sa818-uci.
+// Serial port discovery.
 //
-//   import * as ports from 'sa818.ports';
+//   import * as serial from 'ham.serial';
 //
-//   let list = ports.list();               // newest first
-//   let r = ports.resolve(list, section);  // { device } | { missing } | { error }
+//   let ports = serial.list();             // newest first
+//   let r = serial.resolve(ports, section);  // { device } | { missing } | { error }
 //
 // The root argument (default "") is a directory prefix for /sys, /dev and
 // /proc, used by the tests.
@@ -71,7 +71,7 @@ export function sort_ports(list) {
   });
 };
 
-// All serial ports that can have an SA818 behind them, newest first:
+// All serial ports that can have something connected, newest first:
 //
 //   {
 //     name: "ttyUSB0", device: "/dev/ttyUSB0",
@@ -134,7 +134,7 @@ export function list(root) {
 
 const MATCH_OPTIONS = [ 'usb_port', 'usb_id', 'device' ];
 
-// Find the serial port for a radio section, using whichever of usb_port,
+// Find the serial port for a UCI section, using whichever of usb_port,
 // usb_id and device it sets. Returns
 //
 //   { device: "/dev/ttyUSB0", port: <list() entry or null> }

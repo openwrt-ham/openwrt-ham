@@ -10,7 +10,7 @@
 
 import { cursor } from 'uci';
 import { open, popen, mkdir, stdout, stderr } from 'fs';
-import * as ports from 'sa818.ports';
+import * as ports from 'ham.serial';
 import * as radio from 'sa818.radio';
 
 // For the tests: SA818 is the sa818 binary to run, SA818_ROOT a directory

@@ -46,6 +46,7 @@ fi
 
 export SVXLINK_SYSINFO="sh $SVXLINK/usr/sbin/svxlink-sysinfo"
 export SVXLINK_LIB="$SVXLINK/lib/functions/svxlink.sh"
+export UCODE="ucode -L $APP/../ham-support/files/usr/share/ucode"
 
 # install_sounds: a small fake voice archive, installed into a temp dir
 work="$(mktemp -d)"

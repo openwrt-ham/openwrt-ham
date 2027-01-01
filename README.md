@@ -14,6 +14,7 @@ for how to install and use the packages.
 | `sa818` | Command line tool for [SA818](https://openwrt-ham.github.io/docs/sa818/) radio modules |
 | `sa818-uci` | UCI configuration for SA818 radio modules |
 | `luci-app-sa818` | SA818 in the web interface |
+| `ham-support` | Hardware detection shared by the packages above |
 | `vardefm` | [VardeFM](https://openwrt-ham.github.io/docs/vardefm/) data modem for FM radios |
 | `libgsm`, `libpopt`, `libsigcxx` | Libraries for SvxLink |
 

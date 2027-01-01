@@ -4,7 +4,7 @@
 
 import { build } from 'fake_sys';
 import { eq, finish } from 'check';
-import { list } from 'sa818.ports';
+import { list } from 'ham.serial';
 import { radios, enabled, commands, plan, port_radios } from 'sa818.radio';
 
 const root = getenv('WORK') + '/radio';

@@ -127,11 +127,22 @@ end
 
 # --- Serial ports and GPIO chips -----------------------------------------
 
+serial="$(${UCODE:-ucode} -e '
+  import { list } from "ham.serial";
+
+  for (let p in list(getenv("SVXLINK_ROOT")))
+    print(join("|", [ p.device, p.usb_port ?? "", p.console ? 1 : "", p.product ?? "" ]), "\n");
+')"
+
 begin serial "Serial ports"
-for d in "$ROOT"/dev/ttyS[0-9]* "$ROOT"/dev/ttyUSB[0-9]* "$ROOT"/dev/ttyACM[0-9]*
+while IFS="|" read -r device usb_port console product
 do
-  [ -e "$d" ] && value "/dev/${d##*/}"
-done
+  [ -n "$device" ] || continue
+  item "$device${usb_port:+  USB port $usb_port}${product:+  $product}${console:+  (console)}" \
+    device "$device" usb_port "$usb_port" console "$console" product "$product"
+done <<EOF
+$serial
+EOF
 end
 
 begin gpiochips "GPIO chips"
